@@ -768,3 +768,64 @@ describe("ots — dernières branches atteignables", () => {
     expect(bitcoinBlockHeight(back.timestamp)).toBe(2_000_000);
   });
 });
+
+describe("verifyAnchor — bornes et leaf_count (VER2, correction 1)", () => {
+  /* Lot réel de 5 feuilles, la preuve du vecteur à l'index 2. */
+  function batchOf5() {
+    const leaf = merkleLeafHash(signedPayload(vector));
+    const leaves = [
+      merkleLeafHash(new Uint8Array([1])),
+      merkleLeafHash(new Uint8Array([2])),
+      leaf,
+      merkleLeafHash(new Uint8Array([3])),
+      merkleLeafHash(new Uint8Array([4])),
+    ];
+    return { root: merkleRoot(leaves), path: merklePath(leaves, 2) };
+  }
+
+  it("leaf_count présent et correct : inclusion vérifiée directement", () => {
+    const { root, path } = batchOf5();
+    const proof = anchoredProof(root, 2, path);
+    (proof.anchor as Record<string, unknown>).leaf_count = 5;
+    const r = verifyAnchor(proof);
+    expect(r.present).toBe(true);
+    expect(r.inclusion).toBe(true);
+  });
+
+  it("leaf_count erroné : inclusion false, aucune recherche de repli", () => {
+    const { root, path } = batchOf5();
+    /* La recherche trouverait le vrai count 5 — leaf_count prime et
+     *  la vérification directe échoue, sans repli. Tailles 4 et 9 :
+     *  structure de split différente sur le chemin de la feuille 2
+     *  (5 à 8 partagent la même — ambiguïté RFC 6962 inhérente, la
+     *  taille n'est pas dans la racine attestée). */
+    for (const wrong of [4, 9]) {
+      const p = anchoredProof(root, 2, path);
+      (p.anchor as Record<string, unknown>).leaf_count = wrong;
+      const r = verifyAnchor(p);
+      expect(r.present).toBe(true);
+      expect(r.inclusion).toBe(false);
+    }
+  });
+
+  it("leaf_count incohérent (<= leaf_index ou > 2^24) : inclusion false", () => {
+    const { root, path } = batchOf5();
+    const low = anchoredProof(root, 2, path);
+    (low.anchor as Record<string, unknown>).leaf_count = 2;
+    expect(verifyAnchor(low).inclusion).toBe(false);
+    const high = anchoredProof(root, 2, path);
+    (high.anchor as Record<string, unknown>).leaf_count = 2 ** 24 + 1;
+    expect(verifyAnchor(high).inclusion).toBe(false);
+  });
+
+  /* Le rejet avant calcul des entrées hors bornes (profondeur,
+   *  leaf_index, leaf_count) est prouvé par compteur de travail dans
+   *  test/anchor-bounds.test.ts — zéro appel de hachage, timeout
+   *  explicite court. */
+
+  it("recherche bornée sans leaf_count : comportement historique conservé", () => {
+    const { root, path } = batchOf5();
+    const r = verifyAnchor(anchoredProof(root, 2, path));
+    expect(r.inclusion).toBe(true);
+  });
+});

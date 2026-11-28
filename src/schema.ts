@@ -233,6 +233,7 @@ const anchorSchema: JsonSchema = {
     batch_id: { type: "string", minLength: 1 },
     merkle_root: hex64,
     leaf_index: { type: "integer", minimum: 0 },
+    leaf_count: { type: "integer", minimum: 1 },
     path: { type: "array", items: hex64 },
     ots: { type: "string", minLength: 1 },
     bitcoin_block_height: { type: "integer", minimum: 0 },
@@ -365,6 +366,7 @@ export interface ProofAnchor {
   batch_id: string;
   merkle_root: string;
   leaf_index: number;
+  leaf_count?: number;
   path: string[];
   ots?: string;
   bitcoin_block_height?: number;
