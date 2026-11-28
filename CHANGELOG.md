@@ -4,14 +4,20 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [2.0.0-rc.1] - 2026-11-28
+## [2.0.0-rc.2] - 2026-11-28
 
-Préversion candidate : ajout compatible du bloc d'identité
-organisationnelle dans les preuves `v:3`, sans modification des schémas
-`v:1` et `v:2` ni des vecteurs de test épinglés.
+Préversion candidate regroupant VER2.1 (bornes d'ancrage et
+`leaf_count`) et VER2.2 (identité organisationnelle v3 et publication
+des préversions), sans modification des schémas `v:1` et `v:2` ni des
+vecteurs de test épinglés.
 
 ### Ajouté
 
+- Ancrage : propriété additive optionnelle `anchor.leaf_count` pour les
+  nouveaux ancrages. Quand elle est présente, l'inclusion Merkle est
+  vérifiée directement avec cette taille de lot, sans recherche ; une
+  valeur incohérente invalide l'inclusion sans repli sur la recherche.
+  Les anciens ancrages sans `leaf_count` restent acceptés.
 - `human_factor.org_identity`, bloc signé optionnel des preuves `v:3`
   émis lorsque la plateforme lie un approbateur au fournisseur
   d'identité du tenant. Sa présence dans le payload signé authentifie
@@ -34,10 +40,23 @@ organisationnelle dans les preuves `v:3`, sans modification des schémas
 
 ### Modifié
 
+- Vérification d'ancrage : rejet avant tout calcul des entrées hostiles
+  hors bornes (`leaf_index >= 2^24` ou profondeur de chemin > 24) et,
+  pour les anciens ancrages sans `leaf_count`, recherche de la taille de
+  lot plafonnée aux bornes de la plateforme de référence. La correction
+  supprime le cas de non-terminaison en temps utile sans changer l'API
+  publique ni affecter les preuves existantes.
 - Workflow de publication : les tags de préversion semver déclenchent
   la release ; toute version contenant un tiret est publiée sous
   l'étiquette npm `next`, les versions stables sous `latest`, avec
   provenance Sigstore conservée.
+
+### Notes
+
+- Le tag `v2.0.0-rc.1` existe sur GitHub mais n'a jamais été publié sur
+  npm : la publication a été annulée car ce tag pointe hors de la
+  branche principale. La présente entrée `2.0.0-rc.2` est la préversion
+  publiable qui regroupe VER2.1 et VER2.2.
 
 ## [1.1.0] - 2026-XX-XX
 
@@ -126,6 +145,6 @@ Première publication publique. Succède au paquet interne privé
 - ES256 et SHA-256 passent par `node:crypto` ; le validateur TypeBox
   interne est remplacé par un évaluateur JSON Schema dédié.
 
-[2.0.0-rc.1]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.1
+[2.0.0-rc.2]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.2
 [1.1.0]: https://github.com/hcs-witness/verify/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hcs-witness/verify/releases/tag/v1.0.0
