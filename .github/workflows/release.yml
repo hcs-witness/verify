@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 # Trusted publishing npm via OIDC : aucun jeton npm n'existe.
 permissions:
@@ -33,4 +34,11 @@ jobs:
           pkg="$(node -p "require('./package.json').version")"
           test "$tag" = "$pkg" || { echo "tag v$tag != version $pkg"; exit 1; }
       - name: publish (trusted publishing + provenance)
-        run: npm publish --provenance
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dist_tag="latest"
+          case "$version" in
+            *-*) dist_tag="next" ;;
+          esac
+          echo "npm dist-tag: $dist_tag"
+          npm publish --provenance --tag "$dist_tag"

@@ -39,6 +39,15 @@ function bytesEq(a: Uint8Array, b: Uint8Array): boolean {
  * lecture du fichier .ots embarqué : sa racine attestée doit égaler
  * merkle_root ; la hauteur de bloc en est extraite. Aucun réseau.
  */
+/** Borne sur l'index de feuille et la taille de lot candidate : les
+ *  valeurs viennent du document vérifié — sans borne, une entrée
+ *  hostile y déposerait des valeurs astronomiques et la recherche de
+ *  la taille du lot ne terminerait pas en temps utile. Ces bornes
+ *  excèdent largement toute taille de lot réelle. */
+const MAX_LEAF_COUNT = 2 ** 24;
+/** Borne sur la profondeur du chemin : 2^24 feuilles au maximum. */
+const MAX_PATH_DEPTH = 24;
+
 export function verifyAnchor(proof: unknown): AnchorResult {
   const empty: AnchorResult = {
     present: false,
@@ -55,19 +64,50 @@ export function verifyAnchor(proof: unknown): AnchorResult {
   if (anchor === undefined) {
     return empty;
   }
+  /* Rejet AVANT tout calcul pour les entrées hors bornes : ancrage
+   *  présent mais incohérent — inclusion non vérifiable. */
+  const rejected: AnchorResult = { ...empty, present: true };
+  if (
+    !Number.isInteger(anchor.leaf_index) ||
+    anchor.leaf_index < 0 ||
+    anchor.leaf_index >= MAX_LEAF_COUNT ||
+    anchor.path.length > MAX_PATH_DEPTH ||
+    (anchor.leaf_count !== undefined &&
+      (!Number.isInteger(anchor.leaf_count) ||
+        anchor.leaf_count <= anchor.leaf_index ||
+        anchor.leaf_count > MAX_LEAF_COUNT))
+  ) {
+    return rejected;
+  }
   const root = hexToBytes(anchor.merkle_root);
   const leaf = merkleLeafHash(signedPayload(p));
   const path = anchor.path.map(hexToBytes);
 
-  // leaf_count n'est pas dans la preuve : on le recherche. Un chemin de
-  // longueur L ne peut couvrir qu'un lot dont la taille est dans
-  // ]index, index + 2^L] ; la vérification n'aboutit que pour la vraie.
+  /* leaf_count transporté (nouveaux ancrages) : vérification directe,
+   *  sans recherche — sa cohérence est validée plus haut, jamais de
+   *  repli sur la recherche. Absente (anciens ancrages), la recherche
+   *  bornée prend le relais : un chemin de longueur L ne peut couvrir
+   *  qu'un lot dont la taille est dans ]index, index+2^L] et la
+   *  vérification n'aboutit que pour la vraie. */
   let inclusion = false;
-  const maxCount = anchor.leaf_index + 2 ** path.length;
-  for (let count = anchor.leaf_index + 1; count <= maxCount; count += 1) {
-    if (verifyMerkleInclusion(leaf, anchor.leaf_index, count, path, root)) {
-      inclusion = true;
-      break;
+  if (anchor.leaf_count !== undefined) {
+    inclusion = verifyMerkleInclusion(
+      leaf,
+      anchor.leaf_index,
+      anchor.leaf_count,
+      path,
+      root,
+    );
+  } else {
+    const maxCount = Math.min(
+      anchor.leaf_index + 2 ** path.length,
+      MAX_LEAF_COUNT,
+    );
+    for (let count = anchor.leaf_index + 1; count <= maxCount; count += 1) {
+      if (verifyMerkleInclusion(leaf, anchor.leaf_index, count, path, root)) {
+        inclusion = true;
+        break;
+      }
     }
   }
 
