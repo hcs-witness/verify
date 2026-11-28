@@ -102,41 +102,45 @@ export function verifyMerkleInclusion(
   path: readonly Uint8Array[],
   root: Uint8Array,
 ): boolean {
-  if (leafCount < 1 || index < 0 || index >= leafCount) {
+  if (
+    !Number.isSafeInteger(leafCount) ||
+    !Number.isSafeInteger(index) ||
+    leafCount < 1 ||
+    index < 0 ||
+    index >= leafCount
+  ) {
     return false;
   }
   let consumed = 0;
-  const walk = (count: number, idx: number): Uint8Array => {
+  const walk = (count: number, idx: number): Uint8Array | undefined => {
     if (count === 1) {
       return leaf;
     }
     const k = splitK(count);
     // Miroir de merklePath : le sous-arbre porteur d'abord (il consomme
-    // les entrées profondes), puis le sibling de CE niveau.
-    let current: Uint8Array;
+    // les entrées profondes), puis le sibling de CE niveau. Un chemin
+    // tronqué ou creux est une entrée invalide, jamais une exception.
+    let current: Uint8Array | undefined;
     let sibling: Uint8Array | undefined;
     if (idx < k) {
       current = walk(k, idx);
+      if (current === undefined) return undefined;
       sibling = path.at(consumed);
-      if (sibling === undefined) {
-        throw new Error("path too short");
-      }
+      if (sibling === undefined) return undefined;
       consumed += 1;
       return merkleNodeHash(current, sibling);
     }
     current = walk(count - k, idx - k);
+    if (current === undefined) return undefined;
     sibling = path.at(consumed);
-    if (sibling === undefined) {
-      throw new Error("path too short");
-    }
+    if (sibling === undefined) return undefined;
     consumed += 1;
     return merkleNodeHash(sibling, current);
   };
-  let computed: Uint8Array;
-  try {
-    computed = walk(leafCount, index);
-  } catch {
-    return false;
-  }
-  return consumed === path.length && bytesEq(computed, root);
+  const computed = walk(leafCount, index);
+  return (
+    computed !== undefined &&
+    consumed === path.length &&
+    bytesEq(computed, root)
+  );
 }

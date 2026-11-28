@@ -2,7 +2,7 @@
  * Évaluateur JSON Schema minimal : couvre exactement les constructions
  * des schémas exportés (type, const, anyOf, properties, required,
  * additionalProperties, patternProperties, items, pattern, minLength,
- * minimum, uniqueItems). Ce n'est PAS un moteur JSON Schema général — les schémas
+ * minimum, maximum, uniqueItems). Ce n'est PAS un moteur JSON Schema général — les schémas
  * sont fixes et internes au format de preuve HCS Witness.
  */
 
@@ -20,6 +20,7 @@ export interface JsonSchema {
   readonly pattern?: string;
   readonly minLength?: number;
   readonly minimum?: number;
+  readonly maximum?: number;
 }
 
 const regexCache = new Map<string, RegExp>();
@@ -78,6 +79,9 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
   }
   if (typeof value === "number") {
     if (schema.minimum !== undefined && value < schema.minimum) {
+      return false;
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
       return false;
     }
   }

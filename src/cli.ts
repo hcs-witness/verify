@@ -1,18 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-import { verifyAnchor } from "./anchor.js";
-import { checkActionBinding } from "./binding.js";
-import {
-  verifyProof,
-  type VerifyOptions,
-  type VerifyResult,
-} from "./verify.js";
+import { verifyDocument, type VerifyDocumentOptions } from "./document.js";
 
 const USAGE =
-  "Usage: hcs-witness-verify <proof.json> --keys <keys.json> [--now <rfc3339>] " +
-  "[--expected-keyset-sha256 <hex>] " +
-  "[--action <text> --context <context.json> --display <text>] [--json]";
+  "Usage: hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> " +
+  "[--now <rfc3339>] [--expected-keyset-sha256 <hex>] " +
+  "[--action <text> --context <context.json> --display <text>] " +
+  "[--envelope-only] [--require-anchor] [--json]";
+
+class UsageError extends Error {}
 
 interface CliArgs {
   proof: string;
@@ -22,15 +19,23 @@ interface CliArgs {
   action?: string;
   context?: string;
   display?: string;
+  envelopeOnly: boolean;
+  requireAnchor: boolean;
   json: boolean;
 }
 
 function parseArgs(args: string[]): CliArgs {
-  const out: CliArgs = { proof: "", keys: "", json: false };
+  const out: CliArgs = {
+    proof: "",
+    keys: "",
+    envelopeOnly: false,
+    requireAnchor: false,
+    json: false,
+  };
   let proof: string | undefined;
   const next = (i: number, flag: string): string => {
     const v = args.at(i + 1);
-    if (v === undefined) throw new Error(`missing value for ${flag}`);
+    if (v === undefined) throw new UsageError(`missing value for ${flag}`);
     return v;
   };
   for (let i = 0; i < args.length; i += 1) {
@@ -40,7 +45,7 @@ function parseArgs(args: string[]): CliArgs {
       i += 1;
     } else if (a === "--now") {
       const t = Date.parse(next(i, a));
-      if (Number.isNaN(t)) throw new Error("invalid --now value");
+      if (Number.isNaN(t)) throw new UsageError("invalid --now value");
       out.now = new Date(t);
       i += 1;
     } else if (a === "--expected-keyset-sha256") {
@@ -55,18 +60,22 @@ function parseArgs(args: string[]): CliArgs {
     } else if (a === "--display") {
       out.display = next(i, a);
       i += 1;
+    } else if (a === "--envelope-only") {
+      out.envelopeOnly = true;
+    } else if (a === "--require-anchor") {
+      out.requireAnchor = true;
     } else if (a === "--json") {
       out.json = true;
     } else if (a?.startsWith("-")) {
-      throw new Error(`unknown option: ${a}`);
+      throw new UsageError(`unknown option: ${a}`);
     } else if (proof === undefined) {
       proof = a;
     } else {
-      throw new Error("unexpected extra argument");
+      throw new UsageError("unexpected extra argument");
     }
   }
   if (proof === undefined || out.keys === "") {
-    throw new Error("missing arguments");
+    throw new UsageError("missing arguments");
   }
   out.proof = proof;
   const bindingCount =
@@ -74,7 +83,7 @@ function parseArgs(args: string[]): CliArgs {
     Number(out.context !== undefined) +
     Number(out.display !== undefined);
   if (bindingCount !== 0 && bindingCount !== 3) {
-    throw new Error(
+    throw new UsageError(
       "--action, --context and --display must be given together or not at all",
     );
   }
@@ -82,57 +91,98 @@ function parseArgs(args: string[]): CliArgs {
 }
 
 function loadJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, "utf8"));
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
+  }
+}
+
+function exitCode(verdict: "VALID" | "INVALID" | "INCONCLUSIVE"): number {
+  if (verdict === "VALID") return 0;
+  if (verdict === "INVALID") return 1;
+  return 2;
 }
 
 try {
   const opts = parseArgs(process.argv.slice(2));
-  const proof = loadJson(opts.proof);
+  const document = loadJson(opts.proof);
   const keys = loadJson(opts.keys);
-  const verifyOpts: VerifyOptions = {
+  const obj =
+    typeof document === "object" &&
+    document !== null &&
+    !Array.isArray(document)
+      ? (document as Record<string, unknown>)
+      : null;
+  const isV4Input =
+    obj?.v === 4 ||
+    obj?.type === "hcs-witness-bundle" ||
+    obj?.envelope !== undefined;
+  if (opts.envelopeOnly && !isV4Input) {
+    throw new UsageError("--envelope-only is only meaningful for v4 input");
+  }
+
+  const verifyOpts: VerifyDocumentOptions = {
     ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.expectedKeysetSha256 === undefined
       ? {}
       : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
+    ...(opts.envelopeOnly ? { envelopeOnly: true } : {}),
+    ...(opts.requireAnchor ? { requireAnchor: true } : {}),
+    ...(opts.action === undefined
+      ? {}
+      : {
+          binding: {
+            action: opts.action,
+            context: loadJson(opts.context ?? "") as Record<string, unknown>,
+            displayText: opts.display ?? "",
+          },
+        }),
   };
-  const result: VerifyResult = verifyProof(proof, keys, verifyOpts);
-
-  // Liaison preuve/action : les trois options ou aucune (vérifié par
-  // parseArgs). Le contexte est lu depuis un fichier JSON.
-  const binding =
-    opts.action === undefined
-      ? undefined
-      : checkActionBinding(proof, {
-          action: opts.action,
-          context: loadJson(opts.context ?? "") as Record<string, unknown>,
-          displayText: opts.display ?? "",
-        });
+  const report = verifyDocument(document, keys, verifyOpts);
 
   if (opts.json) {
-    const payload = binding === undefined ? result : { ...result, binding };
-    process.stdout.write(`${JSON.stringify(payload)}\n`);
+    process.stdout.write(`${JSON.stringify(report)}\n`);
   } else {
-    const expired = result.errors.includes("PROOF_EXPIRED");
-    const authErrors = result.errors.filter((e) => e !== "PROOF_EXPIRED");
-    process.stdout.write(`proof_id: ${result.proof_id ?? "unknown"}\n`);
-    if (result.valid) {
+    process.stdout.write(`proof_id: ${report.proof_id ?? "unknown"}\n`);
+    if (report.verdict === "VALID") {
       process.stdout.write("status: VALID\n");
+    } else if (report.verdict === "INVALID") {
+      process.stdout.write(
+        `status: INVALID (${report.errors.join(", ") || "see errors"})\n`,
+      );
     } else {
       process.stdout.write(
-        `status: INVALID (${authErrors.join(", ") || "see errors"})\n`,
+        `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})\n`,
       );
     }
-    if (result.reasons !== undefined && result.reasons.length > 0) {
-      process.stdout.write(`reasons: ${result.reasons.join(", ")}\n`);
+    if (report.errors.length > 0 && report.verdict !== "INVALID") {
+      process.stdout.write(`errors: ${report.errors.join(", ")}\n`);
     }
-    if (expired) {
+    if (report.reasons.length > 0) {
+      process.stdout.write(`reasons: ${report.reasons.join(", ")}\n`);
+    }
+    if (report.errors.includes("PROOF_EXPIRED")) {
       process.stdout.write(
         "note: proof is EXPIRED (signature authenticity intact)\n",
       );
     }
-    // Bloc presence (étape 5) : affiché pour information, JAMAIS
-    // utilisé pour la validité cryptographique.
-    const presence = (proof as { presence?: unknown }).presence;
+    if (report.input_kind !== "proof") {
+      process.stdout.write(`input: ${report.input_kind}\n`);
+    }
+    if (report.envelope_only) {
+      process.stdout.write("scope: envelope-only — members not verified\n");
+    }
+    if (report.members.checked) {
+      process.stdout.write(
+        `members: checked (${String(report.members.count)})\n`,
+      );
+    }
+
+    // Bloc presence : affiché pour information, JAMAIS utilisé pour la
+    // validité cryptographique.
+    const presence = obj?.presence;
     if (presence !== undefined && presence !== null) {
       const p = presence as {
         challenge?: { kind?: string; completed?: boolean };
@@ -142,43 +192,49 @@ try {
       process.stdout.write(
         `presence: measured, not yet rated (challenge: ${
           p.challenge?.kind ?? "unknown"
-        }${synced ? ", synced passkey" : ""})
-`,
+        }${synced ? ", synced passkey" : ""})\n`,
       );
     }
-    const anchor = verifyAnchor(proof);
-    if (anchor.present) {
+
+    if (report.anchor.status !== "absent") {
+      process.stdout.write(`anchor: ${report.anchor.status}\n`);
       process.stdout.write(
-        `anchor: merkle inclusion ${anchor.inclusion ? "OK" : "KO"}\n`,
+        `anchor: merkle inclusion ${report.anchor.inclusion ? "OK" : "KO"}\n`,
       );
-      if (anchor.otsMatchesRoot === false) {
+      if (report.anchor.ots_matches_root === false) {
         process.stdout.write("anchor: ots file does NOT attest this root\n");
       }
-      if (anchor.bitcoinBlockHeight !== undefined) {
+      if (report.anchor.bitcoin_block_height !== null) {
         process.stdout.write(
-          `anchor: bitcoin block ${String(anchor.bitcoinBlockHeight)} (attested by the .ots file)\n`,
+          `anchor: bitcoin block ${String(report.anchor.bitcoin_block_height)} (attested by the .ots file)\n`,
         );
-      } else if (anchor.pendingCalendars.length > 0) {
+      } else if (report.anchor.pending_calendars.length > 0) {
         process.stdout.write(
-          `anchor: pending (${anchor.pendingCalendars.join(", ")})\n`,
+          `anchor: pending (${report.anchor.pending_calendars.join(", ")})\n`,
         );
       }
       process.stdout.write(
-        "note: block confirmation is to be done with a node or an explorer\n",
+        "note: embedded attestation only; block confirmation is to be done with a node or an explorer\n",
+      );
+    }
+    if (report.binding.status !== "not_checked") {
+      process.stdout.write(
+        report.binding.status === "match"
+          ? "binding: OK\n"
+          : `binding: MISMATCH (${report.binding.errors.join(", ")})\n`,
       );
     }
   }
-  if (binding !== undefined && !opts.json) {
-    process.stdout.write(
-      binding.valid
-        ? "binding: OK\n"
-        : `binding: MISMATCH (${binding.errors.join(", ")})\n`,
-    );
-  }
-  process.exit(result.valid && (binding?.valid ?? true) ? 0 : 1);
+  process.exit(exitCode(report.verdict));
 } catch (error) {
-  process.stdout.write(
-    `${error instanceof Error ? error.message : String(error)}\n${USAGE}\n`,
-  );
-  process.exit(2);
+  const usage = error instanceof UsageError;
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.argv.includes("--json")) {
+    process.stdout.write(
+      `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
+    );
+  } else {
+    process.stdout.write(`${message}\n${usage ? `${USAGE}\n` : ""}`);
+  }
+  process.exit(3);
 }

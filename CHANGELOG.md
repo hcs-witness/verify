@@ -4,6 +4,94 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.0.0-rc.3] - 2026-XX-XX
+
+Préversion candidate VER2.3 : preuves d'enveloppe v4 à plusieurs
+approbateurs, bundles autoportants, verdicts à trois états et codes de
+sortie différenciant les erreurs d'usage/internes. Les vecteurs v1-v3
+épinglés sont inchangés.
+
+### Ajouté
+
+- Format v4 aligné sur gateguard-platform HEAD
+  `71f23dad39753cd3f4be7392a84b5e82763f5fa8` : enveloppe signée avec
+  `subject_refs`, `required_approvals` (entier 2..5), `approvals` et
+  `approver_distinctness` (`credential` ou `org_identity`), signatures
+  ES256 et ML-DSA-65 sur la même charge canonique JCS et avec le même
+  contexte ML-DSA immuable.
+- Bundle autoportant strict
+  `{"type":"hcs-witness-bundle","version":1,"envelope","members"}` :
+  ordre identique à `approvals`, membres vérifiés comme preuves complètes
+  sans exiger d'ancre, empreintes recalculées avec `proofFingerprint`
+  (JCS RFC 8785 du document membre complet, signatures comprises,
+  `anchor` racine exclue) et même triplet de décision
+  `(action, context_sha256, display_sha256)`.
+- Distinction signée des approbateurs : sujets et credentials distincts
+  dans tous les cas ; en mode `org_identity`, tous les membres portent
+  `org_identity` et leurs pseudonymes sont distincts. Une enveloppe
+  `credential` contenant des membres déjà liés est rejetée comme
+  incohérente.
+- API publique : `verifyDocument` (point d'entrée complet v1-v4),
+  `verifyProofV4`, `verifyBundle`, `verifyBundleMembers`,
+  `proofFingerprint`, `proofV4Schema`, `unsignedProofV4Schema`,
+  `bundleSchema`, types et gardes associés. `verifyProof` reste le
+  vérificateur inchangé des preuves individuelles v1-v3.
+- Verdicts `VALID`, `INVALID`, `INCONCLUSIVE` et rapport JSON stable
+  `report_version: 1`, documenté dans le README.
+- Options CLI `--envelope-only` et `--require-anchor`. Une enveloppe v4
+  seule donne `MEMBERS_REQUIRED` ; avec `--envelope-only`, le verdict
+  indique explicitement `MEMBERS_NOT_VERIFIED`.
+- Verdicts d'ancrage `absent`/`invalid`/`pending`/`confirmed`. Une ancre
+  de niveau supérieur incohérente est `INVALID` ; une ancre pending est
+  `INCONCLUSIVE`, ou `INVALID` avec `--require-anchor`. Les ancres
+  membres absentes ou pending sont neutres ; une ancre membre présente
+  mais incohérente donne `MEMBER_ANCHOR_INVALID`.
+- Vecteurs partagés `test/vectors/v4/` copiés depuis la plateforme, sans
+  régénération ; sha256 de chaque fichier contrôlé contre le manifeste
+  et sha256 du manifeste épinglé.
+
+### Modifié
+
+- CLI : codes de sortie `0` VALID, `1` INVALID, `2` INCONCLUSIVE,
+  `3` erreur interne ou d'usage.
+- Les contrôles externes v1-v3 s'appliquent aussi à l'enveloppe v4 :
+  keyset valide, épinglage, fenêtres des clés couvrant `issued_at`,
+  `expires_at > issued_at`, expiration à `now`, horodatages au format
+  UTC RFC 3339.
+- `verifyAnchor` accepte les v1-v4 et expose `status`. Les erreurs
+  `OtsError` attendues sur un `.ots` malformé donnent une ancre
+  invalide ; les exceptions internes ne sont pas converties en verdict.
+- `verifyMerkleInclusion` ne jette plus pour un chemin trop court et ne
+  contient plus de `catch` général : une entrée hostile retourne
+  `false`, tandis qu'une erreur interne remonte comme erreur interne.
+- `checkActionBinding` accepte les enveloppes v4.
+
+### Ruptures
+
+- CLI : les erreurs d'usage/E/S passent du code `2` au code `3` ;
+  `2` signifie désormais `INCONCLUSIVE`.
+- CLI `--json` n'émet plus directement `{valid,errors}` : le champ
+  booléen `valid` est remplacé par le verdict à trois états du rapport
+  versionné.
+- Une ancre incohérente n'est plus seulement informative : elle rend le
+  document `INVALID` ; une ancre pending peut rendre le résultat
+  `INCONCLUSIVE`.
+- `verifyMerkleInclusion` ne masque plus les erreurs internes derrière
+  un simple `false`.
+
+### Notes de conformité plateforme
+
+- Pour `approved`, le vérificateur suit l'implémentation plateforme :
+  `approvals.length >= subject_refs.length` et
+  `approvals.length >= required_approvals`. Ce point est volontairement
+  consigné ici ; l'ADR plateforme doit être corrigée pour refléter
+  l'implémentation.
+- Le schéma v4 applique réellement `additionalProperties: false` à tous
+  les niveaux.
+- `confirmed` signifie qu'une attestation Bitcoin est embarquée dans le
+  fichier `.ots`, sans preuve indépendante que le bloc est dans la
+  chaîne principale.
+
 ## [2.0.0-rc.2] - 2026-11-28
 
 Préversion candidate regroupant VER2.1 (bornes d'ancrage et
@@ -145,6 +233,7 @@ Première publication publique. Succède au paquet interne privé
 - ES256 et SHA-256 passent par `node:crypto` ; le validateur TypeBox
   interne est remplacé par un évaluateur JSON Schema dédié.
 
+[2.0.0-rc.3]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.3
 [2.0.0-rc.2]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.2
 [1.1.0]: https://github.com/hcs-witness/verify/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hcs-witness/verify/releases/tag/v1.0.0
