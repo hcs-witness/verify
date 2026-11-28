@@ -116,6 +116,32 @@ const opaqueRef: JsonSchema = {
   anyOf: [{ type: "string", minLength: 1 }, { type: "null" }],
 };
 
+const orgIdentitySchema: JsonSchema = {
+  type: "object",
+  required: [
+    "v",
+    "key_v",
+    "subject_kind",
+    "idp_iss_sha256",
+    "pseudonym",
+    "bound_at",
+  ],
+  additionalProperties: false,
+  properties: {
+    v: { const: 1, type: "integer" },
+    key_v: { type: "integer", minimum: 1 },
+    subject_kind: {
+      anyOf: [
+        { const: "entra_oid", type: "string" },
+        { const: "oidc_sub", type: "string" },
+      ],
+    },
+    idp_iss_sha256: hex64,
+    pseudonym: hex64,
+    bound_at: rfc3339Utc,
+  },
+};
+
 /** human_factor v3 : champs v1/v2 + historique d'enrôlement, tous
  *  OBLIGATOIRES (la valeur peut être null quand le contrat le prévoit).
  *  Les références sont des identifiants opaques, jamais des adresses
@@ -146,6 +172,7 @@ const humanFactorV3Schema: JsonSchema = {
     confirmed_by_ref: opaqueRef,
     self_confirmed: { type: "boolean" },
     enrollment_code_verified: { type: "boolean" },
+    org_identity: orgIdentitySchema,
   },
 };
 
@@ -379,6 +406,15 @@ export interface HumanFactor {
   authenticator_aaguid: string;
 }
 
+export interface OrgIdentity {
+  v: 1;
+  key_v: number;
+  subject_kind: "entra_oid" | "oidc_sub";
+  idp_iss_sha256: string;
+  pseudonym: string;
+  bound_at: string;
+}
+
 /** human_factor v3 : ajoute l'historique d'enrôlement, tous les
  *  champs obligatoires (nullable quand le contrat le prévoit).
  *  Références opaques résolvables par un admin du tenant — jamais
@@ -390,6 +426,7 @@ export interface HumanFactorV3 extends HumanFactor {
   confirmed_by_ref: string | null;
   self_confirmed: boolean;
   enrollment_code_verified: boolean;
+  org_identity?: OrgIdentity;
 }
 
 export type AssuranceControl =

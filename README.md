@@ -158,6 +158,16 @@ confirmation.
 - `assurance.level` (N1/N2) is **declared by the issuer**: the rule
   mapping levels to controls is the issuer's and is not recomputed
   here; the verifier only checks internal coherence (above).
+- v3 proofs may carry the optional signed block
+  `human_factor.org_identity` when the issuer links an approver to the
+  tenant's identity provider. Because the block is part of the signed
+  payload, a valid proof authenticates that the issuer signed this
+  binding attestation; the verifier checks its shape only and does not
+  prove that the identity-provider binding itself was performed
+  correctly. The block never contains plaintext identity data — no
+  name, email, UPN, raw subject/object identifier or raw issuer — only
+  `v`, `key_v`, `subject_kind` (`entra_oid` or `oidc_sub`), the issuer
+  SHA-256 digest, an opaque pseudonym and `bound_at`.
 - A new verifier release always keeps verifying all previously
   published format versions; dropping a format version requires a
   major release announced ≥ 12 months in advance.
@@ -199,6 +209,17 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   vérifiables (v3 ajoute l'historique d'enrôlement et l'objet
   `assurance`, tous deux obligatoires) ; le contexte signé
   `gateguard:proof:v1` et la canonicalisation JCS sont immuables.
+- Identité organisationnelle : une preuve v3 peut porter le bloc signé
+  optionnel `human_factor.org_identity` quand l'émetteur lie un
+  approbateur au fournisseur d'identité du tenant. Comme il fait partie
+  du payload signé, une preuve valide authentifie le fait que l'émetteur
+  a signé cette attestation de liaison ; le vérificateur n'en contrôle
+  que la forme et ne prouve pas que la liaison IdP elle-même a été
+  correctement effectuée. Le bloc ne contient jamais de donnée
+  d'identité en clair — ni nom, adresse, UPN, sujet/objet brut ou
+  émetteur brut — seulement `v`, `key_v`, `subject_kind`
+  (`entra_oid` ou `oidc_sub`), l'empreinte SHA-256 de l'émetteur, un
+  pseudonyme opaque et `bound_at`.
 - Cohérence v3 : `ASSURANCE_INCONSISTENT` + motif dans
   `VerifyResult.reasons` (`reasons:` dans la sortie CLI) quand les
   contrôles déclarés contredisent l'historique d'enrôlement, ou quand

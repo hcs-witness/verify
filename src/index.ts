@@ -40,6 +40,7 @@ export {
   type AssuranceControl,
   type HumanFactor,
   type HumanFactorV3,
+  type OrgIdentity,
   type Proof,
   type ProofAssurance,
   type ProofV1,

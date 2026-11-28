@@ -150,6 +150,23 @@ const validV3HumanFactor = {
   enrollment_code_verified: true,
 } as const;
 
+const validOrgIdentity = {
+  v: 1,
+  key_v: 1,
+  subject_kind: "entra_oid",
+  idp_iss_sha256: "e".repeat(64),
+  pseudonym: "f".repeat(64),
+  bound_at: "2025-12-15T09:30:00Z",
+} as const;
+
+const v3ProofWithOrgIdentity = (orgIdentity: unknown = validOrgIdentity) => ({
+  ...validV3Proof,
+  human_factor: {
+    ...validV3HumanFactor,
+    org_identity: orgIdentity,
+  },
+});
+
 const validV3Proof = {
   ...validProof,
   v: 3,
@@ -299,6 +316,97 @@ describe("proofV3Schema — strictness per level", () => {
       human_factor: { ...validV3HumanFactor, ...patch },
     };
     expect(isProofV3(p)).toBe(false);
+  });
+});
+
+describe("proofV3Schema — org_identity", () => {
+  it("accepts a valid org_identity", () => {
+    expect(isProofV3(v3ProofWithOrgIdentity())).toBe(true);
+    expect(isProof(v3ProofWithOrgIdentity())).toBe(true);
+  });
+
+  it.each(Object.keys(validOrgIdentity))(
+    "rejects org_identity missing %s",
+    (field) => {
+      const orgIdentity = Object.fromEntries(
+        Object.entries(validOrgIdentity).filter(([key]) => key !== field),
+      );
+      expect(isProofV3(v3ProofWithOrgIdentity(orgIdentity))).toBe(false);
+    },
+  );
+
+  it("rejects an unknown field in org_identity", () => {
+    expect(
+      isProofV3(
+        v3ProofWithOrgIdentity({ ...validOrgIdentity, tenant_email: "x" }),
+      ),
+    ).toBe(false);
+  });
+
+  it("rejects a subject_kind outside the enum", () => {
+    expect(
+      isProofV3(
+        v3ProofWithOrgIdentity({
+          ...validOrgIdentity,
+          subject_kind: "email",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["idp_iss_sha256 uppercase", "idp_iss_sha256", "A".repeat(64)],
+    ["idp_iss_sha256 short", "idp_iss_sha256", "a".repeat(63)],
+    ["pseudonym uppercase", "pseudonym", "F".repeat(64)],
+    ["pseudonym short", "pseudonym", "f".repeat(63)],
+  ])("rejects a non-hex64 fingerprint: %s", (_n, field, value) => {
+    expect(
+      isProofV3(
+        v3ProofWithOrgIdentity({ ...validOrgIdentity, [field]: value }),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["zero", 0],
+    ["two", 2],
+    ["string", "1"],
+  ])("rejects org_identity.v %s", (_n, v) => {
+    expect(isProofV3(v3ProofWithOrgIdentity({ ...validOrgIdentity, v }))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ["zero", 0],
+    ["fractional", 1.5],
+  ])("rejects org_identity.key_v %s", (_n, key_v) => {
+    expect(
+      isProofV3(v3ProofWithOrgIdentity({ ...validOrgIdentity, key_v })),
+    ).toBe(false);
+  });
+
+  it("rejects org_identity.bound_at outside the v3 timestamp format", () => {
+    expect(
+      isProofV3(
+        v3ProofWithOrgIdentity({
+          ...validOrgIdentity,
+          bound_at: "2025-12-15T09:30:00+01:00",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([1, 2])("rejects org_identity on a v:%i proof", (v) => {
+    const p = {
+      ...validProof,
+      v,
+      human_factor: {
+        ...validUnsigned.human_factor,
+        org_identity: validOrgIdentity,
+      },
+    };
+    expect(isProof(p)).toBe(false);
   });
 });
 

@@ -347,6 +347,37 @@ describe("verifyProof — vecteur v3", () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* V1.5 : org_identity v3 — preuve signée dynamiquement                */
+/* ------------------------------------------------------------------ */
+
+describe("verifyProof — v3 org_identity", () => {
+  it("accepts a dynamically signed v3 proof with a valid org_identity", () => {
+    const signers = makeTestSigners();
+    const keys = signers.keyset();
+    const unsigned = JSON.parse(rawV3Proof) as Record<string, unknown>;
+    delete unsigned.sig;
+    delete unsigned.anchor;
+    const humanFactor = unsigned.human_factor as Record<string, unknown>;
+    unsigned.human_factor = {
+      ...humanFactor,
+      org_identity: {
+        v: 1,
+        key_v: 1,
+        subject_kind: "oidc_sub",
+        idp_iss_sha256: "e".repeat(64),
+        pseudonym: "f".repeat(64),
+        bound_at: "2026-01-15T09:30:00Z",
+      },
+    };
+    const signed = signTestProof(unsigned as unknown as UnsignedProof, signers);
+    expect(verifyProof(signed, keys)).toMatchObject({
+      valid: true,
+      errors: [],
+    });
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* V1.6 : cohérence interne des preuves v3 (ASSURANCE_INCONSISTENT)    */
 /* ------------------------------------------------------------------ */
 

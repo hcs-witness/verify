@@ -4,6 +4,41 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.0.0-rc.1] - 2026-11-28
+
+Préversion candidate : ajout compatible du bloc d'identité
+organisationnelle dans les preuves `v:3`, sans modification des schémas
+`v:1` et `v:2` ni des vecteurs de test épinglés.
+
+### Ajouté
+
+- `human_factor.org_identity`, bloc signé optionnel des preuves `v:3`
+  émis lorsque la plateforme lie un approbateur au fournisseur
+  d'identité du tenant. Sa présence dans le payload signé authentifie
+  le fait que l'émetteur a signé cette attestation de liaison ; le
+  vérificateur n'en contrôle que la forme et ne prouve pas que la
+  liaison IdP elle-même a été correctement effectuée.
+- Forme stricte du bloc : `v` constant à 1, `key_v` entier ≥ 1,
+  `subject_kind` limité à `entra_oid` ou `oidc_sub`,
+  `idp_iss_sha256` et `pseudonym` en 64 hexadécimaux minuscules,
+  `bound_at` au format horodatage UTC v3. Les six propriétés sont
+  requises si le bloc est présent ; `additionalProperties: false` est
+  conservé dans le bloc comme partout ailleurs.
+- Le bloc ne contient jamais de donnée d'identité en clair : ni nom,
+  adresse, UPN, sujet ou objet brut du fournisseur, ni émetteur brut —
+  seulement l'empreinte SHA-256 de l'émetteur, un pseudonyme opaque et
+  les métadonnées de versionnement/liaison.
+- Type exporté `OrgIdentity` ; `HumanFactorV3.org_identity` optionnel.
+- Tests de forme et test de bout en bout signé dynamiquement ;
+  `org_identity` reste rejeté sur les preuves `v:1` et `v:2`.
+
+### Modifié
+
+- Workflow de publication : les tags de préversion semver déclenchent
+  la release ; toute version contenant un tiret est publiée sous
+  l'étiquette npm `next`, les versions stables sous `latest`, avec
+  provenance Sigstore conservée.
+
 ## [1.1.0] - 2026-XX-XX
 
 Ajout compatible : format de preuve `v:3`, épinglage du jeu de clés et
@@ -91,5 +126,6 @@ Première publication publique. Succède au paquet interne privé
 - ES256 et SHA-256 passent par `node:crypto` ; le validateur TypeBox
   interne est remplacé par un évaluateur JSON Schema dédié.
 
+[2.0.0-rc.1]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.1
 [1.1.0]: https://github.com/hcs-witness/verify/releases/tag/v1.1.0
 [1.0.0]: https://github.com/hcs-witness/verify/releases/tag/v1.0.0
