@@ -48,16 +48,16 @@ describe("hcs-witness-verify CLI (network blocked)", () => {
     expect(r.code).toBe(1);
   });
 
-  it("exit 2 on a missing file", () => {
+  it("exit 3 on a missing file", () => {
     const r = run([
       "does-not-exist.json",
       "--keys",
       "test/vectors/keys-test.json",
     ]);
-    expect(r.code).toBe(2);
+    expect(r.code).toBe(3);
   });
 
-  it("emits raw VerifyResult with --json", () => {
+  it("emits the versioned verification report with --json", () => {
     const r = run([
       "test/vectors/proof-v1-valid.json",
       "--keys",
@@ -65,8 +65,14 @@ describe("hcs-witness-verify CLI (network blocked)", () => {
       "--json",
     ]);
     expect(r.code).toBe(0);
-    const parsed = JSON.parse(r.out) as { valid: boolean };
-    expect(parsed.valid).toBe(true);
+    const parsed = JSON.parse(r.out) as {
+      report_version: number;
+      verdict: string;
+      input_kind: string;
+    };
+    expect(parsed.report_version).toBe(1);
+    expect(parsed.verdict).toBe("VALID");
+    expect(parsed.input_kind).toBe("proof");
   });
 });
 
@@ -162,10 +168,10 @@ describe("hcs-witness-verify CLI — V1.3", () => {
     expect(r.out).toContain("KEYSET_PIN_MISMATCH");
   });
 
-  it("exit 2 when binding options are incomplete", () => {
+  it("exit 3 when binding options are incomplete", () => {
     const { proofPath, keysPath } = boundFixture();
     const r = run([proofPath, "--keys", keysPath, "--action", BOUND_ACTION]);
-    expect(r.code).toBe(2);
+    expect(r.code).toBe(3);
   });
 
   it("exit 0 when action/context/display all match", () => {
@@ -268,5 +274,87 @@ describe("hcs-witness-verify CLI — V1.6 assurance coherence", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain("ASSURANCE_INCONSISTENT");
     expect(r.out).toContain("enrollment_confirmed_but_confirmed_at_null");
+  });
+});
+
+describe("hcs-witness-verify CLI — v4 verdicts", () => {
+  const NOW = "2026-12-01T10:30:00.000Z";
+
+  function args(file: string): string[] {
+    return [file, "--keys", "test/vectors/v4/keys-v4-test.json", "--now", NOW];
+  }
+
+  it("exit 0 VALID on a complete valid v4 bundle", () => {
+    const r = run(args("test/vectors/v4/valid-approved-2of2.json"));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("status: VALID");
+  });
+
+  it("exit 1 INVALID on an invalid v4 bundle", () => {
+    const r = run(args("test/vectors/v4/invalid-member-sha256.json"));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("MEMBER_SHA256_MISMATCH");
+  });
+
+  it("exit 2 INCONCLUSIVE with --envelope-only and says members are not verified", () => {
+    const r = run([
+      ...args("test/vectors/v4/valid-approved-2of2.json"),
+      "--envelope-only",
+    ]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("status: INCONCLUSIVE");
+    expect(r.out).toContain("MEMBERS_NOT_VERIFIED");
+    expect(r.out).toContain("envelope-only");
+  });
+
+  it("exit 2 MEMBERS_REQUIRED on a v4 envelope without members", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ggv-v4-env-"));
+    const envelopePath = join(dir, "envelope.json");
+    const bundle = JSON.parse(
+      execFileSync("cat", ["test/vectors/v4/valid-approved-2of2.json"], {
+        encoding: "utf8",
+      }),
+    ) as { envelope: unknown };
+    writeFileSync(envelopePath, JSON.stringify(bundle.envelope));
+    const r = run(args(envelopePath));
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("MEMBERS_REQUIRED");
+  });
+
+  it("exit 1 ANCHOR_REQUIRED with --require-anchor and no anchor", () => {
+    const r = run([
+      ...args("test/vectors/v4/valid-approved-2of2.json"),
+      "--require-anchor",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("ANCHOR_REQUIRED");
+  });
+
+  it("stable JSON report for a v4 bundle", () => {
+    const r = run([
+      ...args("test/vectors/v4/valid-approved-2of2.json"),
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      report_version: number;
+      verdict: string;
+      input_kind: string;
+      errors: string[];
+      inconclusive: string[];
+      members: { checked: boolean; count: number };
+      anchor: { status: string };
+      binding: { status: string };
+    };
+    expect(parsed).toMatchObject({
+      report_version: 1,
+      verdict: "VALID",
+      input_kind: "v4_bundle",
+      errors: [],
+      inconclusive: [],
+      members: { checked: true, count: 2 },
+      anchor: { status: "absent" },
+      binding: { status: "not_checked" },
+    });
   });
 });

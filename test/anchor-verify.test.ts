@@ -829,3 +829,28 @@ describe("verifyAnchor — bornes et leaf_count (VER2, correction 1)", () => {
     expect(r.inclusion).toBe(true);
   });
 });
+
+describe("verifyMerkleInclusion — entrées invalides sans exception métier", () => {
+  it("chemin trop court ou taille non finie → false, sans throw", () => {
+    const leaf = merkleLeafHash(signedPayload(vector));
+    const root = merkleRoot([leaf, merkleLeafHash(new Uint8Array([1]))]);
+    expect(() => verifyMerkleInclusion(leaf, 0, 2, [], root)).not.toThrow();
+    expect(verifyMerkleInclusion(leaf, 0, 2, [], root)).toBe(false);
+    expect(verifyMerkleInclusion(leaf, 0, Infinity, [], root)).toBe(false);
+    expect(verifyMerkleInclusion(leaf, 0, Number.NaN, [], root)).toBe(false);
+  });
+});
+
+describe("verifyAnchor — statut exploitable par les verdicts", () => {
+  it("pending sans ots, invalid avec ots malformé", () => {
+    const leaf = merkleLeafHash(signedPayload(vector));
+    const root = merkleRoot([leaf]);
+    const proof = anchoredProof(root, 0, []);
+    expect(verifyAnchor(proof).status).toBe("pending");
+    (proof.anchor as Record<string, unknown>).ots =
+      Buffer.from("garbage").toString("base64");
+    const r = verifyAnchor(proof);
+    expect(r.status).toBe("invalid");
+    expect(r.otsMatchesRoot).toBe(false);
+  });
+});

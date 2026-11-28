@@ -1,0 +1,20 @@
+{
+  "valid-approved-2of2.json": "4d0b69221404c231f726275bf0f65d97cdb1e79a07ab54c5a7a2c722a4086d5e",
+  "valid-denied-single.json": "b1a1d083d6d7b76c5326c4ce62adc2905cac7c4cfdda3563082b8d15912f6689",
+  "valid-org-identity-2of2.json": "b451222313685ec7af9c7b23f07cf275aad8696bbd75572ad7e9373954cac47b",
+  "invalid-member-missing.json": "25af26077e6d7df65f8f5da658694daa468159619ec21f57d5a378b471686de0",
+  "invalid-member-sha256.json": "c3fa916a354e48ca9a8a340359e7dc4102dc8bf5011b1ef2774dbb8ca64fcc24",
+  "invalid-duplicate-proof.json": "d6397b0303d353e3c19cd70ff90b84501f48bbd5b10e54354587dcf27aabd804",
+  "invalid-same-approver.json": "be9255b18256339825881d5ad2218f80069f79d587ac1a8cb9dd1201626cde2f",
+  "invalid-required-over-count.json": "7592ef8c97f8dff39d55901b7915c0ff0ced56340a18e0b962f46e4a0fb4567f",
+  "invalid-envelope-altered.json": "62cfce6025afa3891e4f7f3658e39c055b037001f81825ee76f1a90680175a95",
+  "invalid-member-other-subject.json": "f77e2d44e840f522be83178473a3be8aa3b05af1b0e87a33e595d50314f81d7f",
+  "invalid-member-sig.json": "73999f862eb577f1cd84ccd20d7073ac8f45c776c8e201aaf1ec680affa6f869",
+  "invalid-required-out-of-bounds.json": "593d0d942cdd936c32668f0aeba7030f463f54a1a5b69b376bf10b3a3e89c38a",
+  "invalid-same-org-identity.json": "5eeee5cfd56189beb9a6dd2cbb8d79426d88dec6777739496257e76f4f474442",
+  "invalid-org-member-unlinked.json": "c823c55bee5da26df4fd49b84f8367e1e6aada22635a788e328b0826c2d71395",
+  "invalid-distinctness-inconsistent.json": "65ebf14088a590ae7c0d84fa74a103699651c877d36e655edc513bc1355e536f",
+  "invalid-member-order.json": "b83f2f01c5922e50f309a3d381558e54a7525b65f29c8a722efd478c0b8c176b",
+  "keys-v4-test.json": "750f5a78b0a5998d598ae62f5819b19dfa3c802cf0d932260539edda9d89c19a",
+  "verification-context.json": "55bb734b4e13dad7c7e164299d2657868043a2afd781a7d8d4e4e12b01d446ba"
+}

@@ -1,9 +1,16 @@
+import { canonicalBytes, NonJsonValueError } from "./jcs.js";
 import { merkleLeafHash, verifyMerkleInclusion } from "./merkle.js";
-import { allAttestations, bitcoinBlockHeight, parseOtsFile } from "./ots.js";
-import { isProof, signedPayload, type Proof } from "./schema.js";
+import {
+  allAttestations,
+  bitcoinBlockHeight,
+  OtsError,
+  parseOtsFile,
+} from "./ots.js";
+
+export type AnchorStatus = "absent" | "invalid" | "pending" | "confirmed";
 
 export interface AnchorResult {
-  /** La preuve porte un champ anchor bien formé. */
+  /** La preuve porte un champ anchor. */
   readonly present: boolean;
   /** Inclusion Merkle feuille → racine vérifiée hors ligne. */
   readonly inclusion: boolean;
@@ -13,17 +20,18 @@ export interface AnchorResult {
   readonly bitcoinBlockHeight: number | undefined;
   /** URIs des calendriers en attestation « pending ». */
   readonly pendingCalendars: readonly string[];
+  /** Verdict d'ancrage exploitable par verifyDocument. */
+  readonly status: AnchorStatus;
 }
 
-function b64ToBytes(b64: string): Uint8Array | undefined {
-  try {
-    return Uint8Array.from(Buffer.from(b64, "base64"));
-  } catch {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hexToBytes(hex: unknown): Uint8Array | undefined {
+  if (typeof hex !== "string" || !/^[0-9a-f]{64}$/.test(hex)) {
     return undefined;
   }
-}
-
-function hexToBytes(hex: string): Uint8Array {
   return Uint8Array.from(hex.match(/../g) ?? [], (pair) =>
     Number.parseInt(pair, 16),
   );
@@ -33,62 +41,90 @@ function bytesEq(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b.at(i));
 }
 
-/**
- * Vérifie hors ligne l'ancrage d'une preuve : inclusion Merkle de la
- * feuille (SHA-256(0x00‖SHA-256(signedPayload))) vers merkle_root, puis
- * lecture du fichier .ots embarqué : sa racine attestée doit égaler
- * merkle_root ; la hauteur de bloc en est extraite. Aucun réseau.
- */
-/** Borne sur l'index de feuille et la taille de lot candidate : les
- *  valeurs viennent du document vérifié — sans borne, une entrée
- *  hostile y déposerait des valeurs astronomiques et la recherche de
- *  la taille du lot ne terminerait pas en temps utile. Ces bornes
- *  excèdent largement toute taille de lot réelle. */
+/** Bornes contre les valeurs hostiles non bornées. */
 const MAX_LEAF_COUNT = 2 ** 24;
-/** Borne sur la profondeur du chemin : 2^24 feuilles au maximum. */
 const MAX_PATH_DEPTH = 24;
 
-export function verifyAnchor(proof: unknown): AnchorResult {
-  const empty: AnchorResult = {
-    present: false,
+function result(
+  status: AnchorStatus,
+  values: Partial<Omit<AnchorResult, "status">> = {},
+): AnchorResult {
+  return {
+    present: status !== "absent",
     inclusion: false,
     otsMatchesRoot: undefined,
     bitcoinBlockHeight: undefined,
     pendingCalendars: [],
+    ...values,
+    status,
   };
-  if (!isProof(proof)) {
-    return empty;
+}
+
+/**
+ * Vérifie hors ligne l'ancrage d'une preuve v1-v4 : inclusion Merkle de
+ * la feuille (SHA-256(0x00‖SHA-256(signedPayload))) vers merkle_root,
+ * puis cohérence du fichier .ots embarqué avec cette racine. Aucun
+ * réseau. Les erreurs OtsError attendues sur entrée malformée donnent
+ * une ancre invalide ; les exceptions internes ne sont pas masquées.
+ */
+export function verifyAnchor(proof: unknown): AnchorResult {
+  if (!isObject(proof) || proof.anchor === undefined) {
+    return result("absent");
   }
-  const p: Proof = proof;
-  const anchor = p.anchor;
-  if (anchor === undefined) {
-    return empty;
-  }
-  /* Rejet AVANT tout calcul pour les entrées hors bornes : ancrage
-   *  présent mais incohérent — inclusion non vérifiable. */
-  const rejected: AnchorResult = { ...empty, present: true };
-  if (
-    !Number.isInteger(anchor.leaf_index) ||
-    anchor.leaf_index < 0 ||
-    anchor.leaf_index >= MAX_LEAF_COUNT ||
-    anchor.path.length > MAX_PATH_DEPTH ||
-    (anchor.leaf_count !== undefined &&
-      (!Number.isInteger(anchor.leaf_count) ||
-        anchor.leaf_count <= anchor.leaf_index ||
-        anchor.leaf_count > MAX_LEAF_COUNT))
-  ) {
-    return rejected;
+  const invalid = result("invalid");
+  const anchor = proof.anchor;
+  if (!isObject(anchor)) {
+    return invalid;
   }
   const root = hexToBytes(anchor.merkle_root);
-  const leaf = merkleLeafHash(signedPayload(p));
-  const path = anchor.path.map(hexToBytes);
+  if (root === undefined) {
+    return invalid;
+  }
+  if (
+    typeof anchor.leaf_index !== "number" ||
+    !Number.isInteger(anchor.leaf_index) ||
+    anchor.leaf_index < 0 ||
+    anchor.leaf_index >= MAX_LEAF_COUNT
+  ) {
+    return invalid;
+  }
+  if (!Array.isArray(anchor.path) || anchor.path.length > MAX_PATH_DEPTH) {
+    return invalid;
+  }
+  const path: Uint8Array[] = [];
+  for (const step of anchor.path) {
+    const bytes = hexToBytes(step);
+    if (bytes === undefined) {
+      return invalid;
+    }
+    path.push(bytes);
+  }
+  if (
+    anchor.leaf_count !== undefined &&
+    (typeof anchor.leaf_count !== "number" ||
+      !Number.isInteger(anchor.leaf_count) ||
+      anchor.leaf_count <= anchor.leaf_index ||
+      anchor.leaf_count > MAX_LEAF_COUNT)
+  ) {
+    return invalid;
+  }
 
-  /* leaf_count transporté (nouveaux ancrages) : vérification directe,
-   *  sans recherche — sa cohérence est validée plus haut, jamais de
-   *  repli sur la recherche. Absente (anciens ancrages), la recherche
-   *  bornée prend le relais : un chemin de longueur L ne peut couvrir
-   *  qu'un lot dont la taille est dans ]index, index+2^L] et la
-   *  vérification n'aboutit que pour la vraie. */
+  const unsigned = { ...proof };
+  delete unsigned.sig;
+  delete unsigned.anchor;
+  let payload: Uint8Array;
+  try {
+    payload = canonicalBytes(unsigned);
+  } catch (error) {
+    if (error instanceof NonJsonValueError) {
+      return invalid;
+    }
+    throw error;
+  }
+  const leaf = merkleLeafHash(payload);
+
+  /* leaf_count transporté (nouveaux ancrages) : vérification directe.
+   * Absent (anciens ancrages), recherche bornée de la taille du lot. */
   let inclusion = false;
   if (anchor.leaf_count !== undefined) {
     inclusion = verifyMerkleInclusion(
@@ -110,32 +146,52 @@ export function verifyAnchor(proof: unknown): AnchorResult {
       }
     }
   }
+  if (!inclusion) {
+    return invalid;
+  }
 
-  let otsMatchesRoot: boolean | undefined;
+  if (anchor.ots === undefined) {
+    return result("pending", { inclusion: true });
+  }
+  if (typeof anchor.ots !== "string") {
+    return invalid;
+  }
+
+  let otsMatchesRoot: boolean;
   let height: number | undefined;
   const pending: string[] = [];
-  if (anchor.ots !== undefined) {
-    const bytes = b64ToBytes(anchor.ots);
-    try {
-      if (bytes === undefined) throw new Error("bad base64");
-      const ots = parseOtsFile(bytes);
-      otsMatchesRoot = bytesEq(ots.fileDigest, root);
+  try {
+    const bytes = Uint8Array.from(Buffer.from(anchor.ots, "base64"));
+    const ots = parseOtsFile(bytes);
+    otsMatchesRoot = bytesEq(ots.fileDigest, root);
+    if (otsMatchesRoot) {
       height = bitcoinBlockHeight(ots.timestamp);
       for (const { attestation } of allAttestations(ots.timestamp)) {
         if (attestation.kind === "pending" && attestation.uri !== undefined) {
           pending.push(attestation.uri);
         }
       }
-    } catch {
-      otsMatchesRoot = false;
     }
+  } catch (error) {
+    if (error instanceof OtsError) {
+      return result("invalid", { inclusion: true, otsMatchesRoot: false });
+    }
+    throw error;
   }
-
-  return {
-    present: true,
-    inclusion,
-    otsMatchesRoot,
+  if (!otsMatchesRoot) {
+    return result("invalid", { inclusion: true, otsMatchesRoot: false });
+  }
+  if (height === undefined) {
+    return result("pending", {
+      inclusion: true,
+      otsMatchesRoot: true,
+      pendingCalendars: pending,
+    });
+  }
+  return result("confirmed", {
+    inclusion: true,
+    otsMatchesRoot: true,
     bitcoinBlockHeight: height,
     pendingCalendars: pending,
-  };
+  });
 }

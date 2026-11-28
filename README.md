@@ -3,10 +3,12 @@
 Offline verification library and CLI for **HCS Witness** proofs —
 vérificateur hors ligne des preuves HCS Witness.
 
-A proof is a signed document attesting that a human approved (or
-refused) a critical action. This package verifies such proofs **without
-any network access**: signatures (ES256 + ML-DSA-65), key validity
-windows, Merkle inclusion, and embedded OpenTimestamps anchors.
+A proof is a signed document attesting that one or several humans
+approved (or refused) a critical action. This package verifies such
+proofs **without any network access**: signatures (ES256 + ML-DSA-65),
+key validity windows, proof expiry at a caller-supplied time, Merkle
+inclusion, embedded OpenTimestamps anchors, and v4 multi-approver
+bundles.
 
 Runtime dependencies: two — `@noble/post-quantum` and `canonicalize`,
 pinned to exact versions. ES256 and SHA-256 go through `node:crypto`.
@@ -21,70 +23,303 @@ npm install @hcs-witness/verify            # library
 Requires Node.js **≥ 22** — no Node-24-only API is used at runtime
 (tested in CI on Node 22 and 24; releases are built on Node 24).
 
-## Verify a proof (CLI)
+## Verify a proof or bundle (CLI)
 
 ```bash
-hcs-witness-verify <proof.json> --keys <keys.json> [--now <rfc3339>]
+hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> [--now <rfc3339>]
                    [--expected-keyset-sha256 <hex>]
                    [--action <text> --context <context.json> --display <text>]
-                   [--json]
+                   [--envelope-only] [--require-anchor] [--json]
 ```
 
-- `<proof.json>`: a proof document (`proofs/<proof_id>.json` in an audit
-  export, or `GET /v1/proofs/<id>` output). Proof versions v1, v2 and v3
-  are accepted.
+The input file may be:
+
+- an individual proof `v:1`, `v:2` or `v:3`;
+- a v4 envelope alone;
+- a complete v4 bundle
+  `{"type":"hcs-witness-bundle","version":1,"envelope":…,"members":[…]}`.
+
+Options:
+
 - `--keys`: the public keyset (`keys.json` in an export, or
   `/.well-known/hcs-keys.json` on the issuing service).
-- `--now`: reference time for expiry checks (default: none).
+- `--now`: reference time for expiry checks (default: no expiry check).
 - `--expected-keyset-sha256 <hex>`: pin the keyset — SHA-256 of its
   canonical JCS form, i.e. the value of the `ETag` served with
   `/.well-known/hcs-keys.json`. Obtain it out of band; a mismatch makes
-  the proof `INVALID` with `KEYSET_PIN_MISMATCH`.
+  the document `INVALID` with `KEYSET_PIN_MISMATCH`.
 - `--action`, `--context`, `--display`: action binding check — must be
   given all three together or not at all. `--context` points to a JSON
   file with the same object sent with the approval request, `--display`
-  is the exact text shown to the human. The check runs
-  `checkActionBinding`; any `*_MISMATCH` makes the run invalid.
-- Exit code: `0` — proof valid and binding (when requested) OK;
-  `1` — proof invalid or binding mismatch; `2` — usage or I/O error.
+  is the exact text shown to the human. A mismatch makes the document
+  `INVALID` with the precise code (`ACTION_MISMATCH`, `CONTEXT_MISMATCH`
+  or `DISPLAY_MISMATCH`).
+- `--envelope-only`: for v4 only, verify the envelope but deliberately
+  skip its members. Even a correctly signed envelope is then
+  `INCONCLUSIVE` with `MEMBERS_NOT_VERIFIED`, and the verdict explicitly
+  says that the members were not verified.
+- `--require-anchor`: require a confirmed anchor on the top-level proof
+  or envelope. An absent anchor is `INVALID` with `ANCHOR_REQUIRED`; a
+  pending anchor is `INVALID` with `ANCHOR_UNCONFIRMED` instead of
+  `INCONCLUSIVE`. For a bundle this requirement applies to the envelope:
+  member proofs do not need individual anchors because their
+  fingerprints are committed by the signed envelope.
+- `--json`: emit the stable verification report described below.
+
+Exit codes:
+
+| code | meaning                                                                                               |
+| ---: | ----------------------------------------------------------------------------------------------------- |
+|  `0` | `VALID`                                                                                               |
+|  `1` | `INVALID` — forged, malformed, incoherent, expired at `--now`, binding mismatch, or incoherent anchor |
+|  `2` | `INCONCLUSIVE` — nothing false was found, but verification is incomplete                              |
+|  `3` | usage, I/O or internal error                                                                          |
 
 ```console
 $ hcs-witness-verify proofs/ggp_01JZ….json --keys keys.json
 proof_id: ggp_01JZFXANCH0REDPR00FV2TEST9
 status: VALID
 presence: measured, not yet rated (challenge: numeric, synced passkey)
+anchor: confirmed
 anchor: merkle inclusion OK
 anchor: bitcoin block 915042 (attested by the .ots file)
-note: block confirmation is to be done with a node or an explorer
+note: embedded attestation only; block confirmation is to be done with a node or an explorer
 ```
+
+## Verdicts
+
+The high-level verdict has three values:
+
+- `VALID`: every requested check completed successfully.
+- `INVALID`: the document is forged, malformed or incoherent. The
+  precise machine-readable code is in `errors` — for example
+  `ES256_SIG_INVALID`, `MEMBER_SHA256_MISMATCH`,
+  `MEMBER_DUPLICATE_APPROVER`, `ANCHOR_INVALID` or `ACTION_MISMATCH`.
+- `INCONCLUSIVE`: no falsehood was found, but verification could not
+  complete. Examples: a v4 envelope without members (`MEMBERS_REQUIRED`),
+  deliberate envelope-only verification (`MEMBERS_NOT_VERIFIED`), or a
+  top-level anchor still pending (`ANCHOR_UNCONFIRMED`).
+
+Usage errors, unreadable files, invalid options and unexpected internal
+exceptions are not proof verdicts. They exit with code `3`; internal
+exceptions are never converted into `INVALID`.
+
+## Stable JSON report
+
+With `--json`, the CLI emits exactly one JSON object. Version
+`report_version: 1` has these top-level fields:
+
+```json
+{
+  "report_version": 1,
+  "verdict": "VALID",
+  "input_kind": "v4_bundle",
+  "proof_id": "ggp_…",
+  "errors": [],
+  "inconclusive": [],
+  "reasons": [],
+  "envelope_only": false,
+  "members": { "checked": true, "count": 2 },
+  "anchor": {
+    "status": "absent",
+    "inclusion": false,
+    "ots_matches_root": null,
+    "bitcoin_block_height": null,
+    "pending_calendars": []
+  },
+  "binding": { "status": "not_checked", "errors": [] }
+}
+```
+
+Field semantics:
+
+- `verdict`: `VALID`, `INVALID` or `INCONCLUSIVE`.
+- `input_kind`: `proof`, `v4_envelope` or `v4_bundle`.
+- `proof_id`: present when it can be read from the document.
+- `errors`: invalidating machine-readable codes. Empty for `VALID` and
+  normally empty for `INCONCLUSIVE`.
+- `inconclusive`: incompleteness codes (`MEMBERS_REQUIRED`,
+  `MEMBERS_NOT_VERIFIED`, `ANCHOR_UNCONFIRMED`).
+- `reasons`: precise v3 assurance-coherence reasons when present.
+- `envelope_only`: true only when members were deliberately not checked.
+- `members.checked` and `members.count`: whether the member chain was
+  checked, and how many member entries were examined.
+- `anchor.status`: `absent`, `invalid`, `pending` or `confirmed` for the
+  top-level proof/envelope. `ots_matches_root` and
+  `bitcoin_block_height` are `null` when not applicable.
+- `binding.status`: `not_checked`, `match` or `mismatch`; binding codes
+  are in `binding.errors` and repeated in top-level `errors` when they
+  invalidate the document.
+
+Consumers must use `verdict` rather than inferring success from the
+presence or absence of fields. Future minor versions may add optional
+fields, but will not change the meaning of the fields above without a
+major version. On usage/internal failure (exit `3`), `--json` emits a
+separate object shaped as
+`{"error":{"kind":"usage|internal","message":"…"}}`; `message` is a
+human diagnostic, not a machine-stable code.
 
 ## Library usage
 
+`verifyDocument` is the recommended high-level entry point. It accepts
+an individual proof v1-v3, a v4 envelope, or a complete v4 bundle and
+returns the report described above:
+
 ```ts
-import {
-  verifyProof,
-  verifyAnchor,
-  checkActionBinding,
-} from "@hcs-witness/verify";
+import { verifyDocument } from "@hcs-witness/verify";
 
-const result = verifyProof(proofJson, keysetJson, { now: new Date() });
-// → { valid: boolean, errors: VerifyErrorCode[], proof_id? }
-
-const anchor = verifyAnchor(proofJson);
-// → { present, inclusion, otsMatchesRoot, bitcoinBlockHeight, pendingCalendars }
-
-// Before executing the attested action — mandatory binding check:
-const binding = checkActionBinding(proofJson, {
-  action: "armoury.firearm.release",
-  context, // same object sent with the approval request
-  displayText, // exact text shown to the human (NFC applied)
+const report = verifyDocument(document, keyset, {
+  now: new Date(),
+  expectedKeysetSha256: pinnedKeysetSha256,
+  requireAnchor: true,
+  binding: {
+    action: "armoury.firearm.release",
+    context, // same object sent with the approval request
+    displayText, // exact text shown to the human (NFC applied)
+  },
 });
+
+if (report.verdict === "VALID") {
+  // All requested offline checks passed.
+}
 ```
 
-The exported JSON Schemas (`proofSchema`, `unsignedProofSchema`,
-`keysetSchema`) are plain JSON Schema documents — usable with any
-validator (e.g. ajv) — and `isProof` / `isUnsignedProof` / `isKeyset`
-are dependency-free type guards.
+Lower-level exports remain available:
+
+- `verifyProof` — unchanged individual-proof verifier for `v:1` to
+  `v:3`; it intentionally does not accept v4 envelopes because an
+  envelope alone is not a complete multi-approver verification.
+- `verifyProofV4` — envelope authenticity and coherence only; use
+  `verifyDocument` unless envelope-only verification is deliberate.
+- `verifyBundleMembers` — member-chain linkage rules.
+- `verifyBundle` — convenience wrapper around `verifyDocument` for a
+  bundle.
+- `verifyAnchor` — detailed anchor inspection, including `status`.
+- `checkActionBinding` — action/context/display binding for v1-v4.
+- `proofFingerprint` — exact member fingerprint definition:
+  SHA-256 hex of the RFC 8785 JCS serialization of the complete member
+  document, signatures included, root `anchor` excluded.
+
+Exported schemas include `proofV1Schema`, `proofV2Schema`,
+`proofV3Schema`, `proofV4Schema`, their unsigned variants where
+applicable, `bundleSchema` and `keysetSchema`. They are plain JSON
+Schema documents usable with other validators; `additionalProperties:
+false` is actually enforced by this package.
+
+## v4 multi-approver envelopes and bundles
+
+A v4 envelope is the signed final decision of a batch. It carries:
+
+- `subject_refs`: opaque subject references;
+- `required_approvals`: integer from 2 to 5, signed in the payload;
+- `approvals`: ordered `{ approval_id, proof_id, sha256 }` references to
+  member proofs;
+- `approver_distinctness`: `credential` or `org_identity`;
+- the usual action, context/display digests, decision, timestamps and
+  dual signatures.
+
+Offline coherence rules include unique subjects and member references,
+`subject_refs.length >= required_approvals` and, for `approved`,
+`approvals.length >= required_approvals` **and**
+`approvals.length >= subject_refs.length`. The latter follows the
+current platform implementation exactly.
+
+A bundle is the self-contained export format:
+
+```json
+{
+  "type": "hcs-witness-bundle",
+  "version": 1,
+  "envelope": { "v": 4 },
+  "members": [{ "v": 3 }]
+}
+```
+
+The member order must be exactly the order of `approvals`. Every member
+is verified as a complete individual proof (without requiring an
+anchor), its recomputed `proofFingerprint` must equal
+`approvals[i].sha256`, and its `(action, context_sha256,
+display_sha256)` triplet must equal the envelope's triplet. Member
+anchors are optional: absent or pending member anchors are neutral,
+while a present but incoherent member anchor invalidates the bundle
+with `MEMBER_ANCHOR_INVALID`.
+
+### What `approver_distinctness` proves — and does not prove
+
+- `credential`: the member proofs use distinct `subject_ref` values and
+  distinct `human_factor.credential_id_sha256` digests. This does **not**
+  prove that two different people acted: one person can hold several
+  passkeys or subject references.
+- `org_identity`: every member carries a signed
+  `human_factor.org_identity` block and all organizational pseudonyms
+  are distinct. This authenticates that the issuer signed distinct
+  organizational identity bindings for the members. It does **not**
+  prove that the identity-provider binding ceremony was performed
+  correctly, nor real-world distinctness if the issuer, tenant policy or
+  identity provider was compromised or misconfigured.
+
+`org_identity` never contains plaintext identity data — no name, email,
+UPN, raw subject/object identifier or raw issuer — only `v`, `key_v`,
+`subject_kind` (`entra_oid` or `oidc_sub`), the issuer SHA-256 digest,
+an opaque pseudonym and `bound_at`.
+
+## Verify a Bitcoin anchor
+
+If the proof or envelope carries `anchor.ots` (base64 OpenTimestamps
+file attesting the Merkle root), offline parsing is included. The
+anchor statuses are:
+
+- `absent`: no anchor section;
+- `invalid`: malformed, out of bounds, Merkle inclusion failed, or the
+  `.ots` does not attest the Merkle root;
+- `pending`: inclusion and `.ots` are coherent, but no Bitcoin
+  attestation is embedded yet (or `.ots` is absent);
+- `confirmed`: the `.ots` embeds a Bitcoin attestation at a reported
+  block height.
+
+`confirmed` means only that a Bitcoin attestation is embedded in the
+`.ots` file. It is **not** independent proof that the block is in the
+main chain. Confirm it separately with a node, an explorer, or the
+public OpenTimestamps tooling:
+
+```bash
+ots verify anchors/<batch_id>.ots
+```
+
+Invalid top-level anchors make the document `INVALID`; pending top-level
+anchors make it `INCONCLUSIVE` unless `--require-anchor` is used, in
+which case they make it `INVALID`.
+
+## Proof format and compatibility
+
+- Format versions `v:1`, `v:2`, `v:3` and `v:4` are supported. The
+  package version is **independent** of the proof-format version.
+- `presence` appeared in v2; it is signed but **never** used for
+  cryptographic validity and is reported for information only.
+- v3 adds a mandatory enrollment history under `human_factor` and a
+  mandatory `assurance` object (`{ level: "N1" | "N2", controls }`).
+  `assurance.level` is declared by the issuer: the verifier only checks
+  internal coherence, not the issuer's level-assignment rule.
+- v3 internal coherence failures report `ASSURANCE_INCONSISTENT` plus a
+  precise reason (`enrollment_confirmed_but_confirmed_at_null`,
+  `enrollment_code_verified_but_flag_false`, or
+  `confirmed_at_before_enrolled_at`).
+- v4 is the multi-approver envelope format described above.
+- Schema selection is driven by `v`; an unknown version is rejected with
+  `UNSUPPORTED_VERSION`. `proofV1Schema`/`proofV2Schema` remain
+  byte-for-byte compatible with previously emitted proofs.
+- The ML-DSA context string `gateguard:proof:v1` and JCS (RFC 8785)
+  canonicalization are part of the signed format — they are immutable
+  and retained verbatim for all versions, including v4.
+- A new verifier release keeps verifying all previously published format
+  versions; dropping one requires a major release announced ≥ 12 months
+  in advance.
+
+The verifier does not prove issuer honesty, private-key custody,
+identity-provider operation, revocation (the platform has no proof
+revocation mechanism), real-world presence, or independent Bitcoin
+chain inclusion. It proves only the cryptographic and structural
+properties documented above.
 
 ## Publishing a release
 
@@ -95,10 +330,9 @@ The real publication process (described, not run from a working copy):
 2. `.github/workflows/release.yml` triggers on the tag: `npm ci`,
    `lint`, `typecheck`, `build`, `test`, then a guard step that fails
    if the tag does not equal the package version.
-3. `npm publish --provenance` runs with **npm trusted publishing
-   (OIDC)** — the `id-token: write` permission mints a short-lived
-   OIDC token in the `npm-release` environment; no npm access token
-   exists anywhere.
+3. `npm publish --provenance --tag <dist-tag>` runs with **npm trusted
+   publishing (OIDC)** — versions containing a hyphen use `next`,
+   stable versions use `latest`; no npm access token exists anywhere.
 4. The published tarball carries a **Sigstore provenance** statement
    linking it to the GitHub Actions run and commit; verifiable with
    `npm audit signatures`.
@@ -117,66 +351,6 @@ The package page on [npmjs.com/package/@hcs-witness/verify](https://www.npmjs.co
 shows the provenance badge linking back to the exact GitHub Actions run
 and commit in [hcs-witness/verify](https://github.com/hcs-witness/verify).
 
-## Verify a Bitcoin anchor
-
-If the proof carries `anchor.ots` (base64 OpenTimestamps file attesting
-the Merkle root), offline parsing is included; confirming the block on
-the blockchain is done with the public OpenTimestamps tooling:
-
-```bash
-# save anchors/<batch_id>.ots from the audit export, then:
-ots verify anchors/<batch_id>.ots
-```
-
-`verifyAnchor` reports `bitcoinBlockHeight` when the .ots embeds a
-Bitcoin attestation, and `pendingCalendars` when it is still awaiting
-confirmation.
-
-## Proof format and compatibility
-
-- Format versions `v: 1`, `v: 2` and `v: 3` are supported. The
-  `presence` block appeared in v2; v3 adds a mandatory enrollment
-  history under `human_factor` and a mandatory `assurance` object
-  (`{ level: "N1" | "N2", controls }`). The package version is
-  **independent** of the proof-format version.
-- Schema selection is driven by the `v` field; an unknown version is
-  rejected with `UNSUPPORTED_VERSION`. `proofV1Schema`/`proofV2Schema`
-  are byte-for-byte identical to the schemas emitted proofs were
-  validated against (full non-regression).
-- v3 internal coherence is checked **after** schema validation,
-  keyset/pin and signature verification — in that order — with
-  `ASSURANCE_INCONSISTENT` plus a precise reason in
-  `VerifyResult.reasons` (an unauthenticated proof's contents are never
-  analyzed: an invalid signature reports its signature code only):
-  - `enrollment_confirmed_but_confirmed_at_null` — `controls` lists
-    `enrollment_confirmed` while `human_factor.confirmed_at` is null;
-  - `enrollment_code_verified_but_flag_false` — `controls` lists
-    `enrollment_code_verified` while
-    `human_factor.enrollment_code_verified` is false;
-  - `confirmed_at_before_enrolled_at` — `human_factor.confirmed_at`
-    predates `human_factor.enrolled_at`.
-- `assurance.level` (N1/N2) is **declared by the issuer**: the rule
-  mapping levels to controls is the issuer's and is not recomputed
-  here; the verifier only checks internal coherence (above).
-- v3 proofs may carry the optional signed block
-  `human_factor.org_identity` when the issuer links an approver to the
-  tenant's identity provider. Because the block is part of the signed
-  payload, a valid proof authenticates that the issuer signed this
-  binding attestation; the verifier checks its shape only and does not
-  prove that the identity-provider binding itself was performed
-  correctly. The block never contains plaintext identity data — no
-  name, email, UPN, raw subject/object identifier or raw issuer — only
-  `v`, `key_v`, `subject_kind` (`entra_oid` or `oidc_sub`), the issuer
-  SHA-256 digest, an opaque pseudonym and `bound_at`.
-- A new verifier release always keeps verifying all previously
-  published format versions; dropping a format version requires a
-  major release announced ≥ 12 months in advance.
-- The ML-DSA context string `gateguard:proof:v1` and the JCS (RFC 8785)
-  canonicalization are part of the signed format — they are immutable
-  and retained verbatim for compatibility.
-- The `presence` block is signed but **never** used for cryptographic
-  validity; it is reported for information only.
-
 ## Security
 
 Vulnerability reports: **contact@ia-solution.fr** — see
@@ -188,47 +362,55 @@ access**: any network I/O is a security defect.
 ## Français
 
 `@hcs-witness/verify` nécessite Node.js **≥ 22** et vérifie hors ligne les preuves HCS Witness :
-signatures ES256 (P-256, low-S) et ML-DSA-65, fenêtre de validité des
-clés, inclusion Merkle et ancrage OpenTimestamps — **sans aucun accès
-réseau**.
+signatures ES256 (P-256, low-S) et ML-DSA-65, fenêtres de validité des
+clés, inclusion Merkle, ancres OpenTimestamps et bundles v4 à plusieurs
+approbateurs — **sans aucun accès réseau**.
 
 ```bash
 npm install --global @hcs-witness/verify
 hcs-witness-verify proofs/<proof_id>.json --keys keys.json
 ```
 
-- Codes de sortie : `0` valide, `1` invalide ou liaison non conforme,
-  `2` erreur d'usage.
+- Entrées CLI : preuve individuelle `v:1` à `v:3`, enveloppe v4 seule ou
+  bundle complet `{"type":"hcs-witness-bundle","version":1,…}`.
+- Verdicts : `VALID` (toutes les vérifications demandées aboutissent),
+  `INVALID` (document faux, malformé ou incohérent) et `INCONCLUSIVE`
+  (rien de faux, mais vérification incomplète — membres absents,
+  vérification `--envelope-only`, ancre de niveau supérieur pending).
+- Codes de sortie : `0` VALID, `1` INVALID, `2` INCONCLUSIVE,
+  `3` erreur d'usage, d'E/S ou interne.
+- Options : `--now`, `--expected-keyset-sha256`, triplet
+  `--action`/`--context`/`--display`, `--envelope-only`,
+  `--require-anchor`, `--json`.
+- `--envelope-only` ne vérifie que l'enveloppe v4 ; même correctement
+  signée, elle reste `INCONCLUSIVE` avec `MEMBERS_NOT_VERIFIED`, car les
+  membres n'ont pas été vérifiés. Sans cette option, une enveloppe seule
+  valide donne `MEMBERS_REQUIRED`.
+- `--require-anchor` porte sur la preuve ou l'enveloppe de niveau
+  supérieur. Pour un bundle, les membres n'ont pas besoin d'ancres
+  individuelles : leurs empreintes sont engagées par l'enveloppe signée.
+- Empreinte membre : `proofFingerprint` = SHA-256 hex de la
+  sérialisation JCS RFC 8785 du document membre complet, signatures
+  comprises, `anchor` racine exclue.
+- Distinction des approbateurs : `credential` prouve seulement des
+  `subject_ref` et credentials distincts — pas nécessairement deux
+  personnes. `org_identity` exige un bloc `org_identity` signé dans
+  chaque membre et des pseudonymes organisationnels distincts ; le
+  vérificateur ne prouve ni la bonne exécution de la cérémonie IdP ni
+  la distinction réelle des personnes en cas de compromission ou de
+  mauvaise configuration. Le bloc ne contient jamais d'identité en clair.
+- Ancre : `confirmed` signifie seulement qu'une attestation Bitcoin est
+  embarquée dans le `.ots`, sans preuve indépendante que le bloc est
+  dans la chaîne principale ; confirmer avec un nœud, un explorateur ou
+  `ots verify`.
+- Rapport JSON stable : `report_version: 1`, `verdict`,
+  `input_kind`, `errors`, `inconclusive`, `members`, `anchor` et
+  `binding` documentés dans la section anglaise.
+- Compatibilité : les formats `v:1` à `v:4` sont vérifiables ; le
+  contexte signé `gateguard:proof:v1` et la canonicalisation JCS sont
+  immuables. `verifyProof` reste le vérificateur bas niveau des preuves
+  individuelles v1-v3 ; `verifyDocument` est le point d'entrée complet.
 - Provenance : `npm audit signatures` + badge de provenance sur la page
   npm ; publication par trusted publishing OIDC depuis GitHub Actions,
   sans aucun jeton.
-- Ancrage Bitcoin : `verifyAnchor` vérifie l'inclusion Merkle et lit le
-  fichier `.ots` embarqué ; la confirmation du bloc se fait avec les
-  outils publics OpenTimestamps (`ots verify anchors/<batch_id>.ots`).
-- Compatibilité : les formats `v:1`, `v:2` et `v:3` restent
-  vérifiables (v3 ajoute l'historique d'enrôlement et l'objet
-  `assurance`, tous deux obligatoires) ; le contexte signé
-  `gateguard:proof:v1` et la canonicalisation JCS sont immuables.
-- Identité organisationnelle : une preuve v3 peut porter le bloc signé
-  optionnel `human_factor.org_identity` quand l'émetteur lie un
-  approbateur au fournisseur d'identité du tenant. Comme il fait partie
-  du payload signé, une preuve valide authentifie le fait que l'émetteur
-  a signé cette attestation de liaison ; le vérificateur n'en contrôle
-  que la forme et ne prouve pas que la liaison IdP elle-même a été
-  correctement effectuée. Le bloc ne contient jamais de donnée
-  d'identité en clair — ni nom, adresse, UPN, sujet/objet brut ou
-  émetteur brut — seulement `v`, `key_v`, `subject_kind`
-  (`entra_oid` ou `oidc_sub`), l'empreinte SHA-256 de l'émetteur, un
-  pseudonyme opaque et `bound_at`.
-- Cohérence v3 : `ASSURANCE_INCONSISTENT` + motif dans
-  `VerifyResult.reasons` (`reasons:` dans la sortie CLI) quand les
-  contrôles déclarés contredisent l'historique d'enrôlement, ou quand
-  `confirmed_at` précède `enrolled_at`.
-- Épinglage : `--expected-keyset-sha256 <hex>` refuse explicitement un
-  jeu de clés différent de celui épinglé hors bande (empreinte = ETag
-  de `/.well-known/hcs-witness-keys.json`).
-- Liaison : `--action` / `--context` / `--display` vérifient que la
-  preuve porte bien sur l'action, le contexte et le texte affiché —
-  codes de sortie `0` valide, `1` invalide ou liaison non conforme,
-  `2` erreur d'usage.
 - Sécurité : signalement à **contact@ia-solution.fr** (cf. SECURITY.md).

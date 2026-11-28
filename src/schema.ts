@@ -342,6 +342,123 @@ export const unsignedProofV3Schema: JsonSchema = {
   properties: unsignedProofV3Properties,
 };
 
+/* ---- v4 : enveloppe de décision d'un lot à plusieurs approbateurs.
+ * Miroir du schéma de la plateforme, avec les horodatages au format
+ * rfc3339Utc exigé par le vérificateur externe. Les contraintes de
+ * comptage et d'unicité qui ne sont pas exprimées ici sont vérifiées
+ * par verifyProofV4. ---- */
+
+const signatureV4Schema: JsonSchema = {
+  type: "object",
+  required: ["kid", "value"],
+  additionalProperties: false,
+  properties: {
+    kid: { type: "string", minLength: 1 },
+    value: { type: "string", minLength: 1 },
+  },
+};
+
+const sigV4Schema: JsonSchema = {
+  type: "object",
+  required: ["es256", "mldsa65"],
+  additionalProperties: false,
+  properties: {
+    es256: signatureV4Schema,
+    mldsa65: signatureV4Schema,
+  },
+};
+
+const approvalV4Schema: JsonSchema = {
+  type: "object",
+  required: ["approval_id", "proof_id", "sha256"],
+  additionalProperties: false,
+  properties: {
+    approval_id: { type: "string", minLength: 1 },
+    proof_id: { type: "string", minLength: 1 },
+    sha256: hex64,
+  },
+};
+
+const unsignedProofV4Properties: Record<string, JsonSchema> = {
+  v: { const: 4, type: "number" },
+  proof_id: { type: "string", minLength: 1 },
+  tenant_id: { type: "string", minLength: 1 },
+  batch_id: { type: "string", minLength: 1 },
+  action: { type: "string", minLength: 1 },
+  subject_refs: {
+    type: "array",
+    items: { type: "string", minLength: 1 },
+  },
+  context_sha256: hex64,
+  display_sha256: hex64,
+  decision: {
+    anyOf: [
+      { const: "approved", type: "string" },
+      { const: "denied", type: "string" },
+    ],
+  },
+  required_approvals: { type: "integer", minimum: 2, maximum: 5 },
+  approver_distinctness: {
+    anyOf: [
+      { const: "credential", type: "string" },
+      { const: "org_identity", type: "string" },
+    ],
+  },
+  approvals: { type: "array", items: approvalV4Schema },
+  issued_at: rfc3339Utc,
+  expires_at: rfc3339Utc,
+};
+
+const unsignedProofV4Required = [
+  "v",
+  "proof_id",
+  "tenant_id",
+  "batch_id",
+  "action",
+  "subject_refs",
+  "context_sha256",
+  "display_sha256",
+  "decision",
+  "required_approvals",
+  "approver_distinctness",
+  "approvals",
+  "issued_at",
+  "expires_at",
+];
+
+/** Document signé v4 — enveloppe de décision d'un lot. */
+export const proofV4Schema: JsonSchema = {
+  type: "object",
+  required: [...unsignedProofV4Required, "sig"],
+  additionalProperties: false,
+  properties: {
+    ...unsignedProofV4Properties,
+    sig: sigV4Schema,
+    anchor: anchorSchema,
+  },
+};
+
+/** Partie signée d'une enveloppe v4 (payload JCS sans sig ni anchor). */
+export const unsignedProofV4Schema: JsonSchema = {
+  type: "object",
+  required: unsignedProofV4Required,
+  additionalProperties: false,
+  properties: unsignedProofV4Properties,
+};
+
+/** Bundle autoportant v4 : enveloppe signée et preuves membres complètes. */
+export const bundleSchema: JsonSchema = {
+  type: "object",
+  required: ["type", "version", "envelope", "members"],
+  additionalProperties: false,
+  properties: {
+    type: { const: "hcs-witness-bundle", type: "string" },
+    version: { const: 1, type: "number" },
+    envelope: proofV4Schema,
+    members: { type: "array", items: {} },
+  },
+};
+
 /** Schéma du document signé selon `v` — null pour une version inconnue. */
 export function proofSchemaForVersion(v: unknown): JsonSchema | null {
   if (v === 1) return proofV1Schema;
@@ -489,6 +606,40 @@ export type ProofV2 = UnsignedProofV2 & ProofFields;
 export type ProofV3 = UnsignedProofV3 & ProofFields;
 export type Proof = ProofV1 | ProofV2 | ProofV3;
 
+export interface ProofV4Approval {
+  approval_id: string;
+  proof_id: string;
+  sha256: string;
+}
+
+export type ApproverDistinctness = "credential" | "org_identity";
+
+export interface UnsignedProofV4 {
+  v: 4;
+  proof_id: string;
+  tenant_id: string;
+  batch_id: string;
+  action: string;
+  subject_refs: string[];
+  context_sha256: string;
+  display_sha256: string;
+  decision: "approved" | "denied";
+  required_approvals: number;
+  approver_distinctness: ApproverDistinctness;
+  approvals: ProofV4Approval[];
+  issued_at: string;
+  expires_at: string;
+}
+
+export type ProofV4 = UnsignedProofV4 & ProofFields;
+
+export interface WitnessBundle {
+  type: "hcs-witness-bundle";
+  version: 1;
+  envelope: ProofV4;
+  members: unknown[];
+}
+
 function versionOf(value: unknown): unknown {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>).v
@@ -512,6 +663,18 @@ export function isProof(value: unknown): value is Proof {
   return schema !== null && checkSchema(schema, value);
 }
 
+export function isProofV4(value: unknown): value is ProofV4 {
+  return checkSchema(proofV4Schema, value);
+}
+
+export function isUnsignedProofV4(value: unknown): value is UnsignedProofV4 {
+  return checkSchema(unsignedProofV4Schema, value);
+}
+
+export function isWitnessBundle(value: unknown): value is WitnessBundle {
+  return checkSchema(bundleSchema, value);
+}
+
 export function isUnsignedProofV1(value: unknown): value is UnsignedProofV1 {
   return checkSchema(unsignedProofV1Schema, value);
 }
@@ -530,7 +693,9 @@ export function isUnsignedProof(value: unknown): value is UnsignedProof {
 }
 
 /** Canonical JCS bytes of the proof without `sig` and `anchor` (SPEC §3). */
-export function signedPayload(proof: UnsignedProof): Uint8Array {
+export function signedPayload(
+  proof: UnsignedProof | UnsignedProofV4,
+): Uint8Array {
   const unsigned = { ...proof } as Record<string, unknown>;
   delete unsigned.sig;
   delete unsigned.anchor;

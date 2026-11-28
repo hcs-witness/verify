@@ -26,16 +26,22 @@ export {
   unsignedProofV2Schema,
   proofV3Schema,
   unsignedProofV3Schema,
+  proofV4Schema,
+  unsignedProofV4Schema,
+  bundleSchema,
   proofSchemaForVersion,
   unsignedSchemaForVersion,
   isProof,
   isProofV1,
   isProofV2,
   isProofV3,
+  isProofV4,
+  isWitnessBundle,
   isUnsignedProof,
   isUnsignedProofV1,
   isUnsignedProofV2,
   isUnsignedProofV3,
+  isUnsignedProofV4,
   signedPayload,
   type AssuranceControl,
   type HumanFactor,
@@ -46,6 +52,11 @@ export {
   type ProofV1,
   type ProofV2,
   type ProofV3,
+  type ProofV4,
+  type ProofV4Approval,
+  type UnsignedProofV4,
+  type WitnessBundle,
+  type ApproverDistinctness,
   type Presence,
   type PresenceChallenge,
   type ProofAnchor,
@@ -80,4 +91,26 @@ export {
   type OtsAttestation,
   type OtsTimestamp,
 } from "./ots.js";
-export { verifyAnchor, type AnchorResult } from "./anchor.js";
+export {
+  verifyAnchor,
+  type AnchorResult,
+  type AnchorStatus,
+} from "./anchor.js";
+export { proofFingerprint } from "./fingerprint.js";
+export { verifyProofV4, hasProofV4Coherence } from "./verify-v4.js";
+export {
+  verifyBundleMembers,
+  type BundleVerification,
+  type BundleErrorCode,
+} from "./bundle.js";
+export {
+  verifyDocument,
+  verifyBundle,
+  type VerificationReport,
+  type VerificationAnchorReport,
+  type VerifyDocumentOptions,
+  type VerificationInputKind,
+  type Verdict,
+  type InconclusiveCode,
+  type DocumentErrorCode,
+} from "./document.js";
