@@ -42,11 +42,11 @@ The input file may be:
 Options:
 
 - `--keys`: the public keyset (`keys.json` in an export, or
-  `/.well-known/hcs-keys.json` on the issuing service).
+  `/.well-known/hcs-witness-keys.json` on the issuing service).
 - `--now`: reference time for expiry checks (default: no expiry check).
 - `--expected-keyset-sha256 <hex>`: pin the keyset — SHA-256 of its
   canonical JCS form, i.e. the value of the `ETag` served with
-  `/.well-known/hcs-keys.json`. Obtain it out of band; a mismatch makes
+  `/.well-known/hcs-witness-keys.json`. Obtain it out of band; a mismatch makes
   the document `INVALID` with `KEYSET_PIN_MISMATCH`.
 - `--action`, `--context`, `--display`: action binding check — must be
   given all three together or not at all. `--context` points to a JSON
@@ -157,7 +157,9 @@ fields, but will not change the meaning of the fields above without a
 major version. On usage/internal failure (exit `3`), `--json` emits a
 separate object shaped as
 `{"error":{"kind":"usage|internal","message":"…"}}`; `message` is a
-human diagnostic, not a machine-stable code.
+human diagnostic, not a machine-stable code. For internal errors it is the
+generic string `internal error`: exception messages, stack traces and proof
+data are not included.
 
 ## Library usage
 

@@ -228,7 +228,8 @@ try {
   process.exit(exitCode(report.verdict));
 } catch (error) {
   const usage = error instanceof UsageError;
-  const message = error instanceof Error ? error.message : String(error);
+  const detail = error instanceof Error ? error.message : String(error);
+  const message = usage ? detail : "internal error";
   if (process.argv.includes("--json")) {
     process.stdout.write(
       `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
