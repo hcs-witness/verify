@@ -4,6 +4,123 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.0.0] - 2026-11-29
+
+Version finale 2.0.0. Elle consolide les préversions `2.0.0-rc.2`
+(VER2.1/VER2.2) et `2.0.0-rc.3` (VER2.3), validée côté plateforme par
+la suite complète S13. Les vecteurs épinglés v1-v3 restent inchangés.
+
+### Ajouté
+
+- Ancrage : propriété additive optionnelle `anchor.leaf_count`. Quand
+  elle est présente, l'inclusion Merkle est vérifiée directement avec
+  cette taille de lot, sans recherche de repli ; les anciens ancrages
+  sans `leaf_count` restent acceptés avec une recherche strictement
+  bornée.
+- `human_factor.org_identity`, bloc signé optionnel des preuves `v:3` :
+  `v` constant à 1, `key_v` entier ≥ 1, `subject_kind` limité à
+  `entra_oid` ou `oidc_sub`, `idp_iss_sha256` et `pseudonym` en 64
+  hexadécimaux minuscules, `bound_at` au format UTC RFC 3339. Le bloc ne
+  contient jamais de nom, adresse, UPN, sujet/objet brut ni émetteur
+  brut. Type exporté `OrgIdentity` et champ `HumanFactorV3.org_identity`.
+- Format v4 aligné sur gateguard-platform HEAD
+  `71f23dad39753cd3f4be7392a84b5e82763f5fa8` : enveloppe signée avec
+  `subject_refs`, `required_approvals` (entier 2..5), `approvals` et
+  `approver_distinctness` (`credential` ou `org_identity`), signatures
+  ES256 et ML-DSA-65 sur la charge canonique JCS avec le contexte ML-DSA
+  immuable.
+- Bundle autoportant strict
+  `{"type":"hcs-witness-bundle","version":1,"envelope","members"}` :
+  ordre identique à `approvals`, membres vérifiés comme preuves complètes
+  sans exiger d'ancre, empreintes recalculées avec `proofFingerprint`
+  (JCS RFC 8785 du document membre complet, signatures comprises,
+  `anchor` racine exclue) et même triplet de décision
+  `(action, context_sha256, display_sha256)`.
+- Distinction signée des approbateurs : sujets et credentials distincts
+  dans tous les cas ; en mode `org_identity`, tous les membres portent
+  `org_identity` et leurs pseudonymes sont distincts. Une enveloppe
+  `credential` contenant des membres déjà liés est rejetée comme
+  incohérente.
+- API publique : `verifyDocument` (point d'entrée complet v1-v4),
+  `verifyProofV4`, `verifyBundle`, `verifyBundleMembers`,
+  `proofFingerprint`, `proofV4Schema`, `unsignedProofV4Schema`,
+  `bundleSchema`, types et gardes associés. `verifyProof` reste le
+  vérificateur inchangé des preuves individuelles v1-v3.
+- Verdicts `VALID`, `INVALID`, `INCONCLUSIVE` et rapport JSON stable
+  `report_version: 1`, documenté dans le README.
+- Options CLI `--envelope-only` et `--require-anchor`. Une enveloppe v4
+  seule donne `MEMBERS_REQUIRED` ; avec `--envelope-only`, le verdict
+  indique explicitement `MEMBERS_NOT_VERIFIED`.
+- Verdicts d'ancrage `absent`/`invalid`/`pending`/`confirmed`. Une ancre
+  de niveau supérieur incohérente est `INVALID` ; une ancre pending est
+  `INCONCLUSIVE`, ou `INVALID` avec `--require-anchor`. Les ancres
+  membres absentes ou pending sont neutres ; une ancre membre présente
+  mais incohérente donne `MEMBER_ANCHOR_INVALID`.
+- Vecteurs partagés `test/vectors/v4/` copiés depuis la plateforme, sans
+  régénération ; sha256 de chaque fichier contrôlé contre le manifeste
+  et sha256 du manifeste épinglé.
+- Test `test/merkle-internal-error.test.ts` : injection d'une erreur
+  inattendue dans le hachage d'un nœud Merkle sur une entrée par ailleurs
+  bien formée. Le test prouve que l'exception remonte au lieu d'être
+  convertie en `false`, que `verifyDocument` ne la transforme pas en
+  verdict `INVALID`, et que la CLI sort `3` avec un objet d'erreur
+  distinct en `--json`, sans trace de pile ni donnée de la preuve.
+
+### Modifié
+
+- CLI : codes de sortie `0` VALID, `1` INVALID, `2` INCONCLUSIVE,
+  `3` erreur interne ou d'usage.
+- En cas d'erreur interne, le diagnostic JSON de la CLI est volontairement
+  générique (`internal error`) : le message d'exception interne n'est pas
+  repris, afin de ne pas exposer de trace de pile ni de donnée de preuve.
+  Les erreurs d'usage conservent un diagnostic lisible.
+- Les contrôles externes v1-v3 s'appliquent aussi à l'enveloppe v4 :
+  keyset valide, épinglage, fenêtres des clés couvrant `issued_at`,
+  `expires_at > issued_at`, expiration à `now`, horodatages au format
+  UTC RFC 3339.
+- `verifyAnchor` accepte les v1-v4 et expose `status`. Les erreurs
+  `OtsError` attendues sur un `.ots` malformé donnent une ancre invalide ;
+  les exceptions internes ne sont pas converties en verdict.
+- `verifyMerkleInclusion` ne jette plus pour un chemin trop court et ne
+  contient plus de `catch` général : une entrée hostile retourne `false`,
+  tandis qu'une erreur interne remonte comme erreur interne.
+- `checkActionBinding` accepte les enveloppes v4.
+- Workflow de publication : les tags de préversion semver déclenchent la
+  release ; toute version contenant un tiret est publiée sous l'étiquette
+  npm `next`, les versions stables sous `latest`, avec provenance
+  Sigstore conservée.
+
+### Ruptures par rapport à 1.1.0
+
+- CLI : les erreurs d'usage/E/S passent du code `2` au code `3` ;
+  `2` signifie désormais `INCONCLUSIVE`.
+- CLI `--json` n'émet plus directement `{valid,errors}` : le champ
+  booléen `valid` est remplacé par le verdict à trois états du rapport
+  versionné `report_version: 1`.
+- Une ancre incohérente n'est plus seulement informative : elle rend le
+  document `INVALID` ; une ancre pending peut rendre le résultat
+  `INCONCLUSIVE`.
+- `verifyMerkleInclusion` ne masque plus les erreurs internes derrière
+  un simple `false`.
+- Les entrées d'ancrage hostiles hors bornes sont rejetées avant calcul
+  au lieu de pouvoir provoquer une recherche non bornée ; ce durcissement
+  ne change pas le résultat des ancrages bien formés.
+
+### Notes
+
+- Le tag `v2.0.0-rc.1` existe sur GitHub mais n'a jamais été publié sur
+  npm : la publication a été annulée car ce tag pointe hors de la branche
+  principale. Les préversions effectivement publiées sont `2.0.0-rc.2`
+  et `2.0.0-rc.3` sous l'étiquette `next`.
+- Pour `approved`, le vérificateur suit l'implémentation plateforme :
+  `approvals.length >= subject_refs.length` et
+  `approvals.length >= required_approvals`.
+- Le schéma v4 applique réellement `additionalProperties: false` à tous
+  les niveaux.
+- `confirmed` signifie qu'une attestation Bitcoin est embarquée dans le
+  fichier `.ots`, sans preuve indépendante que le bloc est dans la chaîne
+  principale.
+
 ## [2.0.0-rc.3] - 2026-XX-XX
 
 Préversion candidate VER2.3 : preuves d'enveloppe v4 à plusieurs
@@ -233,6 +350,7 @@ Première publication publique. Succède au paquet interne privé
 - ES256 et SHA-256 passent par `node:crypto` ; le validateur TypeBox
   interne est remplacé par un évaluateur JSON Schema dédié.
 
+[2.0.0]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0
 [2.0.0-rc.3]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.3
 [2.0.0-rc.2]: https://github.com/hcs-witness/verify/releases/tag/v2.0.0-rc.2
 [1.1.0]: https://github.com/hcs-witness/verify/releases/tag/v1.1.0
