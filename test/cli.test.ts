@@ -89,7 +89,7 @@ const BOUND_ACTION = "armoury.firearm.release";
 const BOUND_CONTEXT = { room: "vault-7", ticket: 42 };
 const BOUND_DISPLAY = "Release firearm to operator-42";
 
-function boundFixture(): {
+function boundFixture(decision: "approved" | "denied" = "approved"): {
   proofPath: string;
   keysPath: string;
   contextPath: string;
@@ -108,7 +108,7 @@ function boundFixture(): {
     display_sha256: sha(
       new TextEncoder().encode(BOUND_DISPLAY.normalize("NFC")),
     ),
-    decision: "approved",
+    decision,
     human_factor: {
       method: "webauthn",
       user_verified: true,
@@ -356,5 +356,71 @@ describe("hcs-witness-verify CLI — v4 verdicts", () => {
       anchor: { status: "absent" },
       binding: { status: "not_checked" },
     });
+  });
+});
+
+describe("hcs-witness-verify CLI — contrôles sans état A1", () => {
+  const TENANT = "tnt_01ARZ3NDEKTSV4RRFFQ69G5FAW";
+
+  it("exit 0 when --tenant matches the proof tenant", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([proofPath, "--keys", keysPath, "--tenant", TENANT]);
+    expect(r.code).toBe(0);
+  });
+
+  it("exit 1 with TENANT_MISMATCH when --tenant differs", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([
+      proofPath,
+      "--keys",
+      keysPath,
+      "--tenant",
+      "tnt_01ARZ3NDEKTSV4RRFFQ69G5FA0",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("TENANT_MISMATCH");
+  });
+
+  it("exit 1 with NOT_APPROVED for a valid denial with --require-approved", () => {
+    const { proofPath, keysPath } = boundFixture("denied");
+    const r = run([proofPath, "--keys", keysPath, "--require-approved"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("NOT_APPROVED");
+  });
+
+  it("exit 1 with PROOF_TOO_OLD beyond --max-age at --now", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([
+      proofPath,
+      "--keys",
+      keysPath,
+      "--now",
+      "2026-01-01T00:10:01Z",
+      "--max-age",
+      "300",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("PROOF_TOO_OLD");
+  });
+
+  it("exit 1 with ISSUED_IN_FUTURE beyond the tolerated clock skew", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([
+      proofPath,
+      "--keys",
+      keysPath,
+      "--now",
+      "2025-12-31T23:58:00Z",
+      "--max-age",
+      "300",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("ISSUED_IN_FUTURE");
+  });
+
+  it("exit 3 on a non-positive --max-age", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([proofPath, "--keys", keysPath, "--max-age", "0"]);
+    expect(r.code).toBe(3);
   });
 });

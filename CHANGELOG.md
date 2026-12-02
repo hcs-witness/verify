@@ -4,6 +4,71 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.1.0] - 2026-12-02
+
+Version additive 2.1.0 du lot Agents A1 (ADR 0065). Les verdicts de
+`verifyDocument`, `verifyBundle` et des vérificateurs existants sont
+inchangés ; les vecteurs figés v1-v4 existants sont inchangés.
+
+### Ajouté
+
+- API publique `verifyBeforeExecute` pour autoriser une exécution :
+  décision `approved` exigée, tenant contrôlé au niveau supérieur et
+  dans chaque membre, liaison action/contexte/texte obligatoire,
+  ancienneté bornée par `maxAgeSeconds`, refus d'une émission dans le
+  futur au-delà du décalage toléré, quorum de l'exécutant, refus de
+  toute enveloppe v4 seule, contrôle optionnel
+  `requireOrgIdentity`, puis consommation anti-rejeu atomique en
+  dernier.
+- Interface `ReplayGuard.consumeOnce(keys, retainUntil)`, sans mémoire
+  de rejeu fournie par le paquet : l'appelant doit réserver toutes les
+  clés en une seule opération tout ou rien. `retainUntil` vaut
+  `min(expires_at, issued_at + maxAgeSeconds)`. Un conflit donne
+  `ALREADY_USED` ; une erreur de la mémoire donne `REPLAY_GUARD_ERROR`.
+- Codes d'autorisation `NOT_APPROVED`, `TENANT_MISMATCH`,
+  `QUORUM_NOT_MET`, `ENVELOPE_ONLY`, `MEMBER_NOT_APPROVED`,
+  `ORG_IDENTITY_REQUIRED`, `PROOF_TOO_OLD`, `ISSUED_IN_FUTURE`,
+  `ALREADY_USED` et `REPLAY_GUARD_ERROR`, en plus des codes de
+  vérification repris tels quels.
+- Les attentes de liaison `context` et `displayText` acceptent soit la
+  valeur en clair (calcul identique à `checkActionBinding`), soit une
+  empreinte `{ sha256: "<64 hex minuscules>" }`.
+- Types publics `GateCode`, `ReplayGuard`,
+  `VerifyBeforeExecuteExpect`, `VerifyBeforeExecuteOptions`,
+  `VerifyBeforeExecuteResult` et `Sha256Reference`.
+- Options CLI sans état `--tenant`, `--require-approved` et
+  `--max-age`. Elles peuvent rendre le verdict `INVALID` avec les codes
+  correspondants, mais ne constituent pas une autorisation d'exécution :
+  la CLI reste sans anti-rejeu et sans contrôle de quorum complet.
+- Tests de `verifyBeforeExecute` produits avec le signataire de test
+  du dépôt : preuves et bundles signés dynamiquement, cas positifs,
+  tenant étranger, refus, rejeu, enveloppe seule, ancienneté, futur,
+  erreur du garde, membre seul, membre d'un autre tenant, membre refusé,
+  liaison différente, ordre d'appel de `consumeOnce` et réservation en
+  un seul appel.
+
+### Modifié
+
+- `release.yml` exécute les mêmes contrôles que la CI
+  (`format:check`, `lint`, `typecheck`, `knip`, `build`, `test:cov`,
+  `npm audit --omit=dev --audit-level=high`, `npm pack --dry-run`),
+  vérifie que le commit tagué est un ancêtre de `main`, utilise npm
+  11.5.1 en version exacte pour trusted publishing et conserve la
+  provenance Sigstore.
+- README : section « Autoriser une exécution », avertissement explicite
+  sur `verifyDocument` seul et exemple complet de `ReplayGuard`
+  PostgreSQL transactionnel (`INSERT … ON CONFLICT DO NOTHING`), sans
+  nouvelle dépendance.
+
+### Points tranchés en A1
+
+- `clockSkewSeconds` vaut 60 secondes par défaut et est borné à 300.
+- `maxAgeSeconds` doit être positif et au plus 3600 secondes.
+- `requiredApprovals: 1` exige une preuve individuelle v1-v3 ;
+  `requiredApprovals` de 2 à 5 exige un bundle v4 complet dont le seuil
+  signé et le nombre de membres approuvés distincts atteignent le
+  quorum demandé.
+
 ## [2.0.0] - 2026-11-29
 
 Version finale 2.0.0. Elle consolide les préversions `2.0.0-rc.2`

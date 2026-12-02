@@ -29,6 +29,7 @@ Requires Node.js **≥ 22** — no Node-24-only API is used at runtime
 hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> [--now <rfc3339>]
                    [--expected-keyset-sha256 <hex>]
                    [--action <text> --context <context.json> --display <text>]
+                   [--tenant <tenant-id>] [--require-approved] [--max-age <seconds>]
                    [--envelope-only] [--require-anchor] [--json]
 ```
 
@@ -54,6 +55,21 @@ Options:
   is the exact text shown to the human. A mismatch makes the document
   `INVALID` with the precise code (`ACTION_MISMATCH`, `CONTEXT_MISMATCH`
   or `DISPLAY_MISMATCH`).
+- `--tenant <tenant-id>`: stateless tenant check. The top-level proof or
+  envelope and every bundle member must carry this tenant; otherwise the
+  document is `INVALID` with `TENANT_MISMATCH`.
+- `--require-approved`: stateless decision check. A top-level decision
+  other than `approved` is `INVALID` with `NOT_APPROVED`; a denied or
+  expired bundle member adds `MEMBER_NOT_APPROVED`.
+- `--max-age <seconds>`: stateless freshness check of the top-level
+  `issued_at`, between 0 and 3600 seconds. The reference time is `--now`
+  or the current clock. Too old gives `PROOF_TOO_OLD`; issuance more
+  than 60 seconds in the future gives `ISSUED_IN_FUTURE`.
+
+`--tenant`, `--require-approved` and `--max-age` are stateless CLI
+filters only. They do **not** provide replay protection, quorum policy
+or execution authorization; use `verifyBeforeExecute` for that purpose.
+
 - `--envelope-only`: for v4 only, verify the envelope but deliberately
   skip its members. Even a correctly signed envelope is then
   `INCONCLUSIVE` with `MEMBERS_NOT_VERIFIED`, and the verdict explicitly
@@ -161,11 +177,158 @@ human diagnostic, not a machine-stable code. For internal errors it is the
 generic string `internal error`: exception messages, stack traces and proof
 data are not included.
 
+## Autoriser une exécution
+
+> **Avertissement — `verifyDocument` seul ne suffit pas.**
+> `verifyDocument` atteste l'authenticité et la cohérence hors ligne
+> d'un document. Il accepte une preuve de **refus** correctement signée,
+> une preuve valide émise pour **un autre tenant**, et la même preuve
+> rejouée autant de fois que voulu. La CLI, même avec `--tenant`,
+> `--require-approved` et `--max-age`, reste sans mémoire et ne protège
+> pas contre le rejeu. Pour refuser d'exécuter sans autorisation
+> complète, utilisez `verifyBeforeExecute`.
+
+`verifyBeforeExecute` est le point d'entrée d'autorisation. Il vérifie
+le document avec la liaison action/contexte/texte et l'épinglage du jeu
+de clés, puis exige :
+
+- aucune erreur de vérification ; seule une ancre encore
+  `ANCHOR_UNCONFIRMED` peut rester non conclusive ;
+- `decision === "approved"` au niveau supérieur et pour chaque membre
+  d'un bundle ;
+- le `tenant_id` attendu au niveau supérieur et dans chaque membre ;
+- la correspondance de l'action, du contexte et du texte affiché,
+  chacun donné en clair ou par `{ sha256: "<64 hex minuscules>" }` ;
+- le quorum de l'exécutant : `requiredApprovals: 1` exige une preuve
+  individuelle v1-v3 ; de 2 à 5 exige un bundle v4 complet dont
+  `required_approvals` et le nombre de membres approuvés distincts
+  atteignent le quorum. Une enveloppe v4 seule est toujours refusée
+  avec `ENVELOPE_ONLY` ;
+- un `issued_at` dont l'ancienneté ne dépasse pas `maxAgeSeconds`
+  (au plus 3600 secondes) et qui n'est pas dans le futur au-delà de
+  `clockSkewSeconds` (60 secondes par défaut, borne 300) ;
+- `approver_distinctness === "org_identity"` si
+  `requireOrgIdentity: true` ;
+- enfin seulement, une réservation anti-rejeu atomique réussie.
+
+Les clés de rejeu sont `proof_id` et `approval_id` pour une preuve
+individuelle ; pour un bundle, `proof_id` et `batch_id` de l'enveloppe
+puis `proof_id` et `approval_id` de chaque membre. `retainUntil` vaut
+`min(expires_at, issued_at + maxAgeSeconds)`. La bibliothèque ne fournit
+**aucune** mémoire de rejeu par défaut : l'appelant doit fournir un
+`ReplayGuard` transactionnel. Un `false` donne `ALREADY_USED` ; une
+exception ou un rejet donne `REPLAY_GUARD_ERROR`, jamais une
+autorisation. L'action est exécutée après `allow: true` ; si elle échoue
+ensuite, la preuve reste consommée (échec fermé).
+
+Les paramètres d'appel invalides (quorum hors 1..5, `maxAgeSeconds`
+hors bornes, épinglage absent ou mal formé, horloge invalide) lèvent une
+`TypeError` : ce sont des erreurs de programmation, pas des verdicts.
+
+### Exemple complet avec PostgreSQL
+
+Table de rejeu — la clé est unique et la rétention est bornée :
+
+```sql
+CREATE TABLE witness_replay_keys (
+  key text PRIMARY KEY,
+  retain_until timestamptz NOT NULL
+);
+
+-- À exécuter périodiquement hors du chemin critique :
+-- DELETE FROM witness_replay_keys WHERE retain_until < now();
+```
+
+Le garde suivant utilise seulement une interface SQL structurale fournie
+par l'application (par exemple un client `pg` déjà présent chez elle) ;
+cette bibliothèque n'ajoute aucune dépendance. Toutes les clés sont
+insérées dans une seule transaction : si l'une existe déjà, le `ROLLBACK`
+annule aussi les insertions partielles.
+
+```ts
+import { verifyBeforeExecute, type ReplayGuard } from "@hcs-witness/verify";
+
+interface QueryResult {
+  rowCount: number | null;
+}
+
+interface SqlClient {
+  query(text: string, values?: readonly unknown[]): Promise<QueryResult>;
+}
+
+export class PostgresReplayGuard implements ReplayGuard {
+  constructor(private readonly db: SqlClient) {}
+
+  async consumeOnce(
+    keys: readonly string[],
+    retainUntil: Date,
+  ): Promise<boolean> {
+    const uniqueKeys = [...new Set(keys)];
+    await this.db.query("BEGIN");
+    try {
+      const tuples = uniqueKeys
+        .map((_, index) => `($${index * 2 + 1}, $${index * 2 + 2})`)
+        .join(", ");
+      const values = uniqueKeys.flatMap((key) => [key, retainUntil]);
+      const result = await this.db.query(
+        `INSERT INTO witness_replay_keys (key, retain_until)
+         VALUES ${tuples}
+         ON CONFLICT DO NOTHING`,
+        values,
+      );
+      if (result.rowCount !== uniqueKeys.length) {
+        await this.db.query("ROLLBACK");
+        return false;
+      }
+      await this.db.query("COMMIT");
+      return true;
+    } catch (error) {
+      await this.db.query("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+const gate = await verifyBeforeExecute(
+  document,
+  {
+    tenantId: "tnt_01J…",
+    action: "armoury.firearm.release",
+    context, // même objet que celui de la demande d'approbation
+    displayText, // texte exact montré à l'approbateur (NFC appliqué)
+    requiredApprovals: 2,
+    maxAgeSeconds: 300,
+    requireOrgIdentity: true,
+  },
+  {
+    keyset,
+    expectedKeysetSha256: pinnedKeysetSha256, // ETag obtenu hors bande
+    replay: new PostgresReplayGuard(sqlClient),
+    clockSkewSeconds: 60,
+  },
+);
+
+if (!gate.allow) {
+  throw new Error(`execution refused: ${gate.codes.join(",")}`);
+}
+
+// La preuve est maintenant consommée : exécuter immédiatement.
+await executeTheProtectedAction();
+```
+
+Les codes complémentaires sont `NOT_APPROVED`, `TENANT_MISMATCH`,
+`QUORUM_NOT_MET`, `ENVELOPE_ONLY`, `MEMBER_NOT_APPROVED`,
+`ORG_IDENTITY_REQUIRED`, `PROOF_TOO_OLD`, `ISSUED_IN_FUTURE`,
+`ALREADY_USED` et `REPLAY_GUARD_ERROR`. Les codes de vérification du
+rapport sont repris tels quels.
+
 ## Library usage
 
-`verifyDocument` is the recommended high-level entry point. It accepts
-an individual proof v1-v3, a v4 envelope, or a complete v4 bundle and
-returns the report described above:
+`verifyDocument` is the recommended high-level entry point **for
+verification and audit**, not for execution authorization. It accepts an
+individual proof v1-v3, a v4 envelope, or a complete v4 bundle and
+returns the report described above. Use `verifyBeforeExecute` when the
+result decides whether an action may run:
 
 ```ts
 import { verifyDocument } from "@hcs-witness/verify";
@@ -329,9 +492,11 @@ The real publication process (described, not run from a working copy):
 
 1. The maintainer signs an annotated tag `v<version>` exactly matching
    `package.json` `version` and pushes it.
-2. `.github/workflows/release.yml` triggers on the tag: `npm ci`,
-   `lint`, `typecheck`, `build`, `test`, then a guard step that fails
-   if the tag does not equal the package version.
+2. `.github/workflows/release.yml` triggers on the tag: `npm ci` with
+   npm 11.5.1 exactly, then the same controls as CI (`format:check`,
+   `lint`, `typecheck`, `knip`, `build`, `test:cov`, npm audit and
+   `npm pack --dry-run`). Guard steps fail if the tag does not equal the
+   package version or if the tagged commit is not contained in `main`.
 3. `npm publish --provenance --tag <dist-tag>` runs with **npm trusted
    publishing (OIDC)** — versions containing a hyphen use `next`,
    stable versions use `latest`; no npm access token exists anywhere.
@@ -382,8 +547,11 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
 - Codes de sortie : `0` VALID, `1` INVALID, `2` INCONCLUSIVE,
   `3` erreur d'usage, d'E/S ou interne.
 - Options : `--now`, `--expected-keyset-sha256`, triplet
-  `--action`/`--context`/`--display`, `--envelope-only`,
-  `--require-anchor`, `--json`.
+  `--action`/`--context`/`--display`, filtres sans état `--tenant`,
+  `--require-approved` et `--max-age`, `--envelope-only`,
+  `--require-anchor`, `--json`. Ces filtres ne font pas de la CLI une
+  autorisation d'exécution : il manque toujours l'anti-rejeu et le quorum
+  complet de `verifyBeforeExecute`.
 - `--envelope-only` ne vérifie que l'enveloppe v4 ; même correctement
   signée, elle reste `INCONCLUSIVE` avec `MEMBERS_NOT_VERIFIED`, car les
   membres n'ont pas été vérifiés. Sans cette option, une enveloppe seule
@@ -408,6 +576,11 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
 - Rapport JSON stable : `report_version: 1`, `verdict`,
   `input_kind`, `errors`, `inconclusive`, `members`, `anchor` et
   `binding` documentés dans la section anglaise.
+- **Avertissement exécution** : `verifyDocument` seul ne suffit pas —
+  il accepte un refus signé, une preuve d'un autre tenant et les rejeux.
+  Pour autoriser une action, utiliser `verifyBeforeExecute` avec un
+  `ReplayGuard` transactionnel fourni par l'appelant ; la section
+  « Autoriser une exécution » donne un exemple PostgreSQL complet.
 - Compatibilité : les formats `v:1` à `v:4` sont vérifiables ; le
   contexte signé `gateguard:proof:v1` et la canonicalisation JCS sont
   immuables. `verifyProof` reste le vérificateur bas niveau des preuves

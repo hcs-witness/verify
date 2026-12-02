@@ -21,7 +21,9 @@ import {
   ML_DSA_CONTEXT,
   signedPayload,
   type Proof,
+  type ProofV4,
   type UnsignedProof,
+  type UnsignedProofV4,
 } from "../../src/index.js";
 
 const P256_ORDER =
@@ -172,6 +174,22 @@ export function signTestProof(
     },
   };
   return proof;
+}
+
+export function signTestProofV4(
+  unsigned: UnsignedProofV4,
+  signers: TestSigners,
+): ProofV4 {
+  const payload = signedPayload(unsigned);
+  const es = signers.es256.sign(payload);
+  const ml = signers.mldsa65.sign(payload);
+  return {
+    ...unsigned,
+    sig: {
+      es256: { kid: signers.es256.kid, value: bytesToB64url(es) },
+      mldsa65: { kid: signers.mldsa65.kid, value: bytesToB64url(ml) },
+    },
+  };
 }
 
 /**

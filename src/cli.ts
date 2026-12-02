@@ -1,12 +1,26 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-import { verifyDocument, type VerifyDocumentOptions } from "./document.js";
+import {
+  verifyDocument,
+  type DocumentErrorCode,
+  type Verdict,
+  type VerificationReport,
+  type VerifyDocumentOptions,
+} from "./document.js";
+import {
+  isProof,
+  isProofV4,
+  isWitnessBundle,
+  type Proof,
+  type ProofV4,
+} from "./schema.js";
 
 const USAGE =
   "Usage: hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> " +
   "[--now <rfc3339>] [--expected-keyset-sha256 <hex>] " +
   "[--action <text> --context <context.json> --display <text>] " +
+  "[--tenant <tenant-id>] [--require-approved] [--max-age <seconds>] " +
   "[--envelope-only] [--require-anchor] [--json]";
 
 class UsageError extends Error {}
@@ -19,6 +33,9 @@ interface CliArgs {
   action?: string;
   context?: string;
   display?: string;
+  tenant?: string;
+  requireApproved: boolean;
+  maxAgeSeconds?: number;
   envelopeOnly: boolean;
   requireAnchor: boolean;
   json: boolean;
@@ -28,6 +45,7 @@ function parseArgs(args: string[]): CliArgs {
   const out: CliArgs = {
     proof: "",
     keys: "",
+    requireApproved: false,
     envelopeOnly: false,
     requireAnchor: false,
     json: false,
@@ -59,6 +77,19 @@ function parseArgs(args: string[]): CliArgs {
       i += 1;
     } else if (a === "--display") {
       out.display = next(i, a);
+      i += 1;
+    } else if (a === "--tenant") {
+      out.tenant = next(i, a);
+      i += 1;
+    } else if (a === "--require-approved") {
+      out.requireApproved = true;
+    } else if (a === "--max-age") {
+      const raw = next(i, a);
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value <= 0 || value > 3600) {
+        throw new UsageError("invalid --max-age value");
+      }
+      out.maxAgeSeconds = value;
       i += 1;
     } else if (a === "--envelope-only") {
       out.envelopeOnly = true;
@@ -105,6 +136,94 @@ function exitCode(verdict: "VALID" | "INVALID" | "INCONCLUSIVE"): number {
   return 2;
 }
 
+type StatelessPolicyErrorCode =
+  | "NOT_APPROVED"
+  | "TENANT_MISMATCH"
+  | "MEMBER_NOT_APPROVED"
+  | "PROOF_TOO_OLD"
+  | "ISSUED_IN_FUTURE";
+
+type CliVerificationReport = Omit<VerificationReport, "verdict" | "errors"> & {
+  readonly verdict: Verdict;
+  readonly errors: readonly (DocumentErrorCode | StatelessPolicyErrorCode)[];
+};
+
+interface PolicyTarget {
+  readonly topLevel: Proof | ProofV4;
+  readonly members: readonly Proof[];
+}
+
+function policyTarget(
+  document: unknown,
+  report: VerificationReport,
+): PolicyTarget | null {
+  if (report.input_kind === "proof" && isProof(document)) {
+    return { topLevel: document, members: [] };
+  }
+  if (report.input_kind === "v4_envelope" && isProofV4(document)) {
+    return { topLevel: document, members: [] };
+  }
+  if (report.input_kind !== "v4_bundle" || !isWitnessBundle(document)) {
+    return null;
+  }
+  const members: Proof[] = [];
+  for (const member of document.members) {
+    if (!isProof(member)) return null;
+    members.push(member);
+  }
+  return { topLevel: document.envelope, members };
+}
+
+function statelessPolicyErrors(
+  document: unknown,
+  report: VerificationReport,
+  opts: CliArgs,
+): StatelessPolicyErrorCode[] {
+  if (report.errors.length > 0) return [];
+  const target = policyTarget(document, report);
+  if (target === null) return [];
+  const errors: StatelessPolicyErrorCode[] = [];
+  if (opts.tenant !== undefined) {
+    if (
+      target.topLevel.tenant_id !== opts.tenant ||
+      target.members.some((member) => member.tenant_id !== opts.tenant)
+    ) {
+      errors.push("TENANT_MISMATCH");
+    }
+  }
+  if (opts.requireApproved) {
+    if (target.topLevel.decision !== "approved") errors.push("NOT_APPROVED");
+    if (target.members.some((member) => member.decision !== "approved")) {
+      errors.push("MEMBER_NOT_APPROVED");
+    }
+  }
+  if (opts.maxAgeSeconds !== undefined) {
+    const nowMs = (opts.now ?? new Date()).getTime();
+    const issuedMs = Date.parse(target.topLevel.issued_at);
+    if (nowMs - issuedMs > opts.maxAgeSeconds * 1000) {
+      errors.push("PROOF_TOO_OLD");
+    }
+    if (issuedMs > nowMs + 60_000) {
+      errors.push("ISSUED_IN_FUTURE");
+    }
+  }
+  return errors;
+}
+
+function applyStatelessPolicy(
+  document: unknown,
+  report: VerificationReport,
+  opts: CliArgs,
+): CliVerificationReport {
+  const policyErrors = statelessPolicyErrors(document, report, opts);
+  if (policyErrors.length === 0) return report;
+  return {
+    ...report,
+    verdict: "INVALID",
+    errors: [...new Set([...report.errors, ...policyErrors])],
+  };
+}
+
 try {
   const opts = parseArgs(process.argv.slice(2));
   const document = loadJson(opts.proof);
@@ -140,7 +259,8 @@ try {
           },
         }),
   };
-  const report = verifyDocument(document, keys, verifyOpts);
+  const verificationReport = verifyDocument(document, keys, verifyOpts);
+  const report = applyStatelessPolicy(document, verificationReport, opts);
 
   if (opts.json) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
