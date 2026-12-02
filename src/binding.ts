@@ -9,13 +9,17 @@ export type BindingErrorCode =
   | "CONTEXT_MISMATCH"
   | "DISPLAY_MISMATCH";
 
+export interface Sha256Reference {
+  readonly sha256: string;
+}
+
 export interface BindingCheck {
   /** Action about to be executed, e.g. "armoury.firearm.release". */
   readonly action: string;
-  /** Same context object that was sent with the approval request. */
-  readonly context: Record<string, unknown>;
-  /** Exact text the human was shown (NFC normalization applied). */
-  readonly displayText: string;
+  /** Same context object that was sent with the approval request, or its digest. */
+  readonly context: Record<string, unknown> | Sha256Reference;
+  /** Exact text the human was shown (NFC normalization applied), or its digest. */
+  readonly displayText: string | Sha256Reference;
 }
 
 export interface BindingResult {
@@ -25,6 +29,17 @@ export interface BindingResult {
 
 function hex(bytes: Uint8Array): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function sha256Reference(value: unknown): Sha256Reference | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const keys = Object.keys(value);
+  const digest = (value as Record<string, unknown>).sha256;
+  return keys.length === 1 && typeof digest === "string"
+    ? { sha256: digest }
+    : null;
 }
 
 /**
@@ -48,19 +63,32 @@ export function checkActionBinding(
     errors.push("ACTION_MISMATCH");
   }
 
+  const contextReference = sha256Reference(expected.context);
   let contextHex: string;
-  try {
-    contextHex = hex(sha256(canonicalBytes(expected.context)));
-  } catch {
-    contextHex = "";
+  if (contextReference !== null) {
+    contextHex = contextReference.sha256;
+  } else {
+    try {
+      contextHex = hex(sha256(canonicalBytes(expected.context)));
+    } catch {
+      contextHex = "";
+    }
   }
   if (contextHex !== p.context_sha256) {
     errors.push("CONTEXT_MISMATCH");
   }
 
-  const displayHex = hex(
-    sha256(new TextEncoder().encode(expected.displayText.normalize("NFC"))),
-  );
+  const displayReference = sha256Reference(expected.displayText);
+  const displayHex =
+    displayReference !== null
+      ? displayReference.sha256
+      : hex(
+          sha256(
+            new TextEncoder().encode(
+              (expected.displayText as string).normalize("NFC"),
+            ),
+          ),
+        );
   if (displayHex !== p.display_sha256) {
     errors.push("DISPLAY_MISMATCH");
   }

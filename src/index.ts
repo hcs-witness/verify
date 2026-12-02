@@ -71,7 +71,16 @@ export {
   type BindingCheck,
   type BindingErrorCode,
   type BindingResult,
+  type Sha256Reference,
 } from "./binding.js";
+export {
+  verifyBeforeExecute,
+  type GateCode,
+  type ReplayGuard,
+  type VerifyBeforeExecuteExpect,
+  type VerifyBeforeExecuteOptions,
+  type VerifyBeforeExecuteResult,
+} from "./before-execute.js";
 export {
   merkleLeafHash,
   merkleNodeHash,
