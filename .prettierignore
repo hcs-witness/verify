@@ -2,3 +2,9 @@ dist
 coverage
 package-lock.json
 test/vectors/
+
+# Fichiers du contrat presencebench:report:v1 versés octet pour octet
+# (empreintes sha256 épinglées dans test/report-fingerprints.test.ts) :
+# ne jamais reformater.
+docs/contracts/report-v1/
+src/presencebench/*.json

@@ -4,13 +4,50 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-10
 
-Version additive préparée pour 2.2.0 (ADR 0073). La version du paquet
-reste 2.1.0 jusqu'à la publication. Les verdicts, codes, champs
-historiques et vecteurs figés de 2.1.0 sont inchangés.
+Version additive 2.2.0 : authenticité et fenêtre d'exécution (ADR 0073),
+puis vérification hors ligne des rapports de banc
+`presencebench:report:v1`. Les verdicts, codes, champs historiques et
+vecteurs figés de 2.1.0 sont inchangés.
 
 ### Ajouté
+
+- Vérification hors ligne des rapports de banc
+  `presencebench:report:v1` du laboratoire PresenceBench, selon le
+  contrat versé dans `docs/contracts/report-v1/` : schéma fermé du
+  document, jeu de clés conforme au schéma publié, fenêtres de validité
+  des clés à `issued_at`, octets signés JCS recalculés sans `sig` ni
+  `anchor`, double signature ES256 (64 octets, low-S) et ML-DSA-65
+  (3309 octets, contexte `presencebench:report:v1`), puis vérification
+  de l'ancrage de la section 7.4 du contrat (forme v1 `leaf_index` 0 et
+  `path` vide, racine égale à la feuille recalculée, condensé du fichier
+  `.ots` séparé). Codes normatifs de la section 4 du contrat uniquement.
+- API publique `verifyReport`, `isPresenceBenchReport`,
+  `isPresenceBenchKeyset`, `reportSignedPayload`, les constantes
+  `REPORT_TYPE_V1` et `REPORT_ML_DSA_CONTEXT`, les schémas versés
+  `presenceBenchReportSchema` et `presenceBenchKeysetSchema`, le jeu de
+  clés de production embarqué `presenceBenchProductionKeyset` et les
+  types TypeScript complets du document (`PresenceBenchReport` et ses
+  interfaces internes, générés depuis le schéma publié).
+- Sous-commande CLI `verify-report` : fichier de rapport en entrée, jeu
+  de clés de production embarqué par défaut, `--keys` pour un autre jeu,
+  `--ots` pour la preuve OpenTimestamps séparée,
+  `--require-confirmed-anchor`, `--expected-keyset-sha256` et `--json`,
+  avec les mêmes codes de sortie que la commande principale. Une ancre
+  invalide est rapportée sans rejeter le rapport signé (l'ancre est hors
+  contenu signé et facultative dans cette version) ; une ancre en
+  attente rend le verdict `INCONCLUSIVE` avec `ANCHOR_UNCONFIRMED`.
+- Vecteurs du laboratoire versés dans `test/vectors/report-v1/` avec
+  leur manifeste : chaque vecteur est vérifié contre le verdict et les
+  codes exacts attendus, et indépendamment contre le schéma publié avec
+  ajv en test. Le contexte receveur de test (`receiver-context.json`),
+  marqué TEST ONLY, reste hors du paquet publié.
+- L'évaluateur JSON Schema interne couvre désormais `minItems`
+  (construction utilisée par le schéma du rapport) ; aucun schéma de
+  preuve Witness n'en dépend.
+
+- Rapport de vérification : champs additifs `authentic` et
 
 - Rapport de vérification : champs additifs `authentic` et
   `execution_window` (`state: "open" | "closed"`, `closes_at`). Une

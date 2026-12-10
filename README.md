@@ -396,6 +396,70 @@ Les codes complémentaires sont `NOT_APPROVED`, `TENANT_MISMATCH`,
 `ALREADY_USED` et `REPLAY_GUARD_ERROR`. Les codes de vérification du
 rapport sont repris tels quels.
 
+## Verify a PresenceBench bench report (CLI)
+
+The same binary verifies the signed bench reports
+`presencebench:report:v1` published by the PresenceBench laboratory -
+offline, with the **production keyset embedded in the package** (the
+exact document served at
+`https://presencebench.eu/.well-known/presencebench-keys.json`, pinned
+by sha256 in this repository's tests):
+
+```bash
+hcs-witness-verify verify-report <report.json> [--keys <keys.json>]
+                   [--ots <proof.ots>] [--require-confirmed-anchor]
+                   [--expected-keyset-sha256 <hex>] [--json]
+```
+
+```console
+$ hcs-witness-verify verify-report rapport.json --ots rapport.ots
+report_id: rpt_01JVEC0000000000000000001A
+status: VALID
+keys: embedded production keyset
+anchor: confirmed
+anchor: merkle inclusion OK
+anchor: bitcoin block 867000 (attested by the .ots file)
+note: embedded attestation only; block confirmation is to be done with a node or an explorer
+```
+
+Differences from proof verification, per the bench-report contract
+(versioned in `docs/contracts/report-v1/`):
+
+- The signed bytes are the canonical JCS of the document **without
+  `sig` nor `anchor`**, dual-signed ES256 + ML-DSA-65 with the ML-DSA
+  context `presencebench:report:v1`.
+- The anchor block (`batch_id` `rab_` + Crockford ULID, `merkle_root`,
+  `leaf_index`, `path`) is optional and outside the signed content. In
+  this version `leaf_index` is 0 and `path` empty, so `merkle_root`
+  must equal the recomputed leaf. An invalid anchor is reported as
+  `ANCHOR_INVALID` in the `anchor` object **without rejecting the
+  report** - the report remains verifiable by its signatures alone.
+- The OpenTimestamps proof is a **separate file** passed with `--ots`
+  (it is not embedded in the document). Without it a present anchor
+  cannot be confirmed: the verdict is `INCONCLUSIVE` with
+  `ANCHOR_UNCONFIRMED`. With `--require-confirmed-anchor` a pending or
+  invalid anchor becomes fatal instead.
+- Verification codes are exactly those of the contract's normative
+  table - the same vocabulary as proof verification
+  (`SCHEMA_INVALID`, `KEYSET_INVALID`, `KEYSET_PIN_MISMATCH`,
+  `ES256_KID_UNKNOWN`, `MLDSA_KID_UNKNOWN`,
+  `KEY_NOT_VALID_AT_ISSUANCE`, `ES256_HIGH_S`, `ES256_SIG_INVALID`,
+  `MLDSA_SIG_INVALID`, `ANCHOR_INVALID`, `ANCHOR_UNCONFIRMED`).
+
+Exit codes are the same as for proofs: `0` VALID, `1` INVALID,
+`2` INCONCLUSIVE, `3` usage/internal error.
+
+Library side, `verifyReport(report, keyset, opts)` returns the verdict,
+the error codes and a detailed `anchor` object; the embedded keyset is
+exported as `presenceBenchProductionKeyset`, the schemas as
+`presenceBenchReportSchema` / `presenceBenchKeysetSchema`, and the
+complete document TypeScript types (`PresenceBenchReport` and nested
+interfaces) are generated from the published schema. The vectors and
+the test receiver context (`receiver-context.json`, `keyset-expired.json`)
+under `test/vectors/report-v1/` are marked **TEST ONLY**: they are
+never part of the published package (`npm pack` proves it) and must
+never be used to verify a production report.
+
 ## Library usage
 
 `verifyDocument` is the recommended high-level entry point **for
@@ -659,6 +723,18 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   contexte signé `gateguard:proof:v1` et la canonicalisation JCS sont
   immuables. `verifyProof` reste le vérificateur bas niveau des preuves
   individuelles v1-v3 ; `verifyDocument` est le point d'entrée complet.
+- Rapports de banc PresenceBench : la sous-commande
+  `verify-report` vérifie hors ligne les rapports signés
+  `presencebench:report:v1`, avec le jeu de clés de production embarqué
+  dans le paquet (aucun réseau), `--keys` pour un autre jeu, `--ots`
+  pour la preuve OpenTimestamps séparée et `--json` pour la sortie
+  machine. Une ancre invalide est rapportée (`ANCHOR_INVALID`) sans
+  rejeter le rapport signé ; une ancre en attente donne `INCONCLUSIVE`
+  (`ANCHOR_UNCONFIRMED`), sauf sous `--require-confirmed-anchor`.
+  Côté bibliothèque : `verifyReport`, `presenceBenchProductionKeyset`
+  et les types TypeScript complets du document. Le contexte receveur de test
+  des vecteurs (`receiver-context.json`) est marqué TEST ONLY et n'est
+  jamais publié dans le paquet.
 - Provenance : `npm audit signatures` + badge de provenance sur la page
   npm ; publication par trusted publishing OIDC depuis GitHub Actions,
   sans aucun jeton.
