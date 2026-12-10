@@ -1,26 +1,16 @@
-# Politique de sécurité / Security Policy
+# Security Policy
 
-## Versions supportées / Supported Versions
+## Supported Versions
 
-| Version | Supportée          |
-| ------- | ------------------ |
-| 1.x     | :white_check_mark: |
+| Version | Supported |
+| ------- | --------- |
+| 2.x     | Yes       |
+| 1.x     | No        |
 
-## Signaler une vulnérabilité / Reporting a Vulnerability
+## Reporting a Vulnerability
 
-**FR** — Merci de signaler toute vulnérabilité par courriel à
-**contact@ia-solution.fr**. N'ouvrez pas de ticket public avant que le
-problème soit corrigé.
-
-- Accusé de réception sous **72 heures**.
-- Première évaluation sous **7 jours** ; correctif ou plan d'action
-  communiqué sous **30 jours** selon la sévérité.
-- Divulgation coordonnée : nous publions un avis après la sortie du
-  correctif et nous créditons le chercheur si souhaité.
-
-**EN** — Please report any vulnerability by email to
-**contact@ia-solution.fr**. Do not open a public issue before the
-problem is fixed.
+Please report any vulnerability by email to **contact@ia-solution.fr**.
+Do not open a public issue before the problem is fixed.
 
 - Acknowledgement within **72 hours**.
 - First assessment within **7 days**; a fix or action plan is
@@ -28,11 +18,10 @@ problem is fixed.
 - Coordinated disclosure: we publish an advisory once the fix is out
   and credit the reporter if desired.
 
-### Périmètre / Scope
+## Scope
 
-Ce paquet ne fait **aucun accès réseau** : toute entrée/sortie réseau
-constitue un défaut de sécurité à signaler. Sont également dans le
-périmètre : divergence de vérification entre implémentations,
-acceptation d'une signature invalide, rejet abusif d'une signature
-valide, et toute faiblesse dans la chaîne de publication (provenance,
-trusted publishing).
+This package performs **no network access**: any network input or output
+is a security defect to report. Also in scope are verification divergence
+between implementations, acceptance of an invalid signature, improper
+rejection of a valid signature, and any weakness in the publication chain
+(provenance, trusted publishing).

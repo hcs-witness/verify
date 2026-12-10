@@ -4,6 +4,42 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+Version additive préparée pour 2.2.0 (ADR 0073). La version du paquet
+reste 2.1.0 jusqu'à la publication. Les verdicts, codes, champs
+historiques et vecteurs figés de 2.1.0 sont inchangés.
+
+### Ajouté
+
+- Rapport de vérification : champs additifs `authentic` et
+  `execution_window` (`state: "open" | "closed"`, `closes_at`). Une
+  expiration ne modifie jamais l'authenticité ; `PROOF_EXPIRED` reste
+  dans `errors` pour compatibilité mais est classé comme fermeture de la
+  fenêtre d'exécution.
+- Types publics `ExecutionWindowStatus` et
+  `VerificationExecutionWindow`.
+- Sortie humaine de la CLI : état d'authenticité (`authentic`,
+  `confirming`, `not_authentic`) et état de la fenêtre d'exécution. La
+  sortie JSON contient les nouveaux champs ; les codes de sortie sont
+  inchangés.
+- Tests dédiés aux trois états, aux catégories signature, clé inconnue,
+  contenu modifié et liaison de l'action, aux fenêtres ouvertes et
+  closes, aux membres de bundle expirés, ainsi qu'une matrice de
+  non-régression comparant tous les champs 2.1.0 à une empreinte
+  produite avant ce lot.
+- Test documentant que `verifyBeforeExecute` reste inchangé : une
+  preuve authentique dont la fenêtre est close est refusée avec
+  `PROOF_EXPIRED` avant toute réservation anti-rejeu.
+
+### Modifié
+
+- `SECURITY.md` est désormais en anglais, annonce la prise en charge de
+  la ligne 2.x et conserve le processus de signalement existant.
+- README : sémantique d'`authentic` et d'`execution_window`, exemple de
+  sortie, distinction entre verdict historique et fenêtre évaluée à
+  l'horloge quand `now` n'est pas fourni.
+
 ## [2.1.0] - 2026-12-02
 
 Version additive 2.1.0 du lot Agents A1 (ADR 0065). Les verdicts de
@@ -301,7 +337,7 @@ vecteurs de test épinglés.
   requises si le bloc est présent ; `additionalProperties: false` est
   conservé dans le bloc comme partout ailleurs.
 - Le bloc ne contient jamais de donnée d'identité en clair : ni nom,
-  adresse, UPN, sujet ou objet brut du fournisseur, ni émetteur brut —
+  adresse, UPN, sujet ou objet brut du fournisseur, ni émetteur brut -
   seulement l'empreinte SHA-256 de l'émetteur, un pseudonyme opaque et
   les métadonnées de versionnement/liaison.
 - Type exporté `OrgIdentity` ; `HumanFactorV3.org_identity` optionnel.
@@ -332,7 +368,7 @@ vecteurs de test épinglés.
 
 Ajout compatible : format de preuve `v:3`, épinglage du jeu de clés et
 liaison preuve/action dans la CLI. Aucun changement de comportement
-pour les preuves `v:1` et `v:2` déjà émises — leurs schémas sont
+pour les preuves `v:1` et `v:2` déjà émises - leurs schémas sont
 inchangés octet pour octet (non-régression testée).
 
 ### Ajouté
@@ -346,7 +382,7 @@ inchangés octet pour octet (non-régression testée).
   et l'objet `assurance` OBLIGATOIRE `{ level: "N1" | "N2",
 controls }` (contrôles énumérés, sans doublon).
   `additionalProperties: false` à tous les niveaux, comme v1/v2.
-- `keysetSha256(keyset)` : SHA-256 du JCS canonique du jeu de clés —
+- `keysetSha256(keyset)` : SHA-256 du JCS canonique du jeu de clés -
   la même valeur que l'ETag servi par
   `/.well-known/hcs-witness-keys.json`. L'empreinte se publie hors
   bande ; le document du jeu de clés est inchangé.
@@ -366,12 +402,12 @@ controls }` (contrôles énumérés, sans doublon).
   `AssuranceControl`, `HumanFactorV3`.
 - Évaluateur de schéma interne : support de `uniqueItems`.
 
-- Cohérence interne v3 — ordre des contrôles : schéma → keyset/pin →
+- Cohérence interne v3 - ordre des contrôles : schéma → keyset/pin →
   signatures → cohérence → liaison. Une signature invalide rapporte son
   code seul, jamais `ASSURANCE_INCONSISTENT` (le contenu d'une preuve
   non authentifiée n'est pas analysé).
   erreur dédiée `ASSURANCE_INCONSISTENT` + motif précis dans
-  `VerifyResult.reasons` et dans la sortie CLI (`reasons:`) —
+  `VerifyResult.reasons` et dans la sortie CLI (`reasons:`) -
   `enrollment_confirmed` listé alors que `confirmed_at` est null,
   `enrollment_code_verified` listé alors que le drapeau est false,
   `confirmed_at` antérieur à `enrolled_at`. v1/v2 non concernées.
@@ -379,17 +415,17 @@ controls }` (contrôles énumérés, sans doublon).
 ### Notes
 
 - Les émetteurs n'activent `v:3` que derrière un réglage de version
-  de schéma côté serveur, après publication de ce vérificateur — une
+  de schéma côté serveur, après publication de ce vérificateur - une
   preuve v3 émise avant serait refusée `UNSUPPORTED_VERSION` par les
   vérificateurs publiés antérieurs.
 - Voir la section « Publishing a release » du README pour le
   processus de publication réel (tag signé, trusted publishing OIDC,
-  provenance Sigstore) — non exécuté dans ce commit.
+  provenance Sigstore) - non exécuté dans ce commit.
 
 ## [1.0.0] - 2026-XX-XX
 
 Première publication publique. Succède au paquet interne privé
-`@gateguard/verify` (0.2.0) — même format de preuve, mêmes vérifications.
+`@gateguard/verify` (0.2.0) - même format de preuve, mêmes vérifications.
 
 ### Ajouté
 
@@ -399,14 +435,14 @@ Première publication publique. Succède au paquet interne privé
   `signals`, horodatages cohérents.
 - Vérification d'ancrage : inclusion Merkle RFC 6962 (DTR),
   lecture des fichiers OpenTimestamps embarqués (attestation Bitcoin,
-  calendriers en attente) — aucun accès réseau.
+  calendriers en attente) - aucun accès réseau.
 - `checkActionBinding` : lie la preuve à l'action, au contexte (JCS)
   et au texte affiché (NFC) avant exécution.
 - CLI `hcs-witness-verify <proof.json> --keys <keys.json>
 [--now <rfc3339>] [--json]`.
 - Schémas JSON exportés (`proofSchema`, `unsignedProofSchema`,
   `keysetSchema`) et gardes de type (`isProof`, `isUnsignedProof`,
-  `isKeyset`) — sans dépendance de validation.
+  `isKeyset`) - sans dépendance de validation.
 
 ### Sécurité / dépendances
 

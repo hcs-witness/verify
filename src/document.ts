@@ -1,10 +1,15 @@
 import { verifyAnchor, type AnchorStatus } from "./anchor.js";
 import {
+  executionWindowReport,
+  hasAuthenticityError,
+  type VerificationExecutionWindow,
+} from "./authenticity.js";
+import {
   checkActionBinding,
   type BindingCheck,
   type BindingErrorCode,
 } from "./binding.js";
-import { verifyBundleMembers, type BundleErrorCode } from "./bundle.js";
+import { verifyBundleMembersDetailed, type BundleErrorCode } from "./bundle.js";
 import { checkSchema } from "./check.js";
 import { bundleSchema } from "./schema.js";
 import { verifyProofV4 } from "./verify-v4.js";
@@ -46,6 +51,8 @@ export interface VerificationReport {
   readonly inconclusive: readonly InconclusiveCode[];
   readonly reasons: readonly string[];
   readonly envelope_only: boolean;
+  readonly authentic: boolean;
+  readonly execution_window: VerificationExecutionWindow;
   readonly members: {
     readonly checked: boolean;
     readonly count: number;
@@ -123,6 +130,7 @@ export function verifyDocument(
     }
   }
 
+  const referenceTime = opts.now ?? new Date();
   const verifyOpts: VerifyOptions = {
     ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.expectedKeysetSha256 === undefined
@@ -144,10 +152,19 @@ export function verifyDocument(
 
   let membersChecked = false;
   let membersCount = 0;
+  let memberProofHasAuthenticityError = false;
   if (inputKind === "v4_bundle" && !envelopeOnly) {
     membersChecked = true;
     membersCount = members.length;
-    const chain = verifyBundleMembers(envelope, members, keyset, verifyOpts);
+    const chain = verifyBundleMembersDetailed(
+      envelope,
+      members,
+      keyset,
+      verifyOpts,
+    );
+    memberProofHasAuthenticityError = chain.memberProofErrors.some(
+      (memberErrors) => memberErrors.some((code) => code !== "PROOF_EXPIRED"),
+    );
     errors.push(...chain.errors);
     for (const member of members) {
       if (verifyAnchor(member).status === "invalid") {
@@ -212,6 +229,8 @@ export function verifyDocument(
     inconclusive,
     reasons,
     envelope_only: envelopeOnly,
+    authentic: !hasAuthenticityError(errors, memberProofHasAuthenticityError),
+    execution_window: executionWindowReport(anchorTarget, referenceTime),
     members: { checked: membersChecked, count: membersCount },
     anchor: anchor.report,
     binding: bindingReport,

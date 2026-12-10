@@ -224,6 +224,19 @@ function applyStatelessPolicy(
   };
 }
 
+function authenticityState(
+  report: CliVerificationReport,
+): "authentic" | "confirming" | "not_authentic" {
+  if (!report.authentic) return "not_authentic";
+  if (
+    report.errors.includes("ANCHOR_UNCONFIRMED") ||
+    report.inconclusive.includes("ANCHOR_UNCONFIRMED")
+  ) {
+    return "confirming";
+  }
+  return "authentic";
+}
+
 try {
   const opts = parseArgs(process.argv.slice(2));
   const document = loadJson(opts.proof);
@@ -277,6 +290,13 @@ try {
         `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})\n`,
       );
     }
+    process.stdout.write(`authenticity: ${authenticityState(report)}\n`);
+    const closesAt = report.execution_window.closes_at;
+    process.stdout.write(
+      `execution_window: ${report.execution_window.state}${
+        closesAt === null ? "" : ` (closes at ${closesAt})`
+      }\n`,
+    );
     if (report.errors.length > 0 && report.verdict !== "INVALID") {
       process.stdout.write(`errors: ${report.errors.join(", ")}\n`);
     }
@@ -292,7 +312,7 @@ try {
       process.stdout.write(`input: ${report.input_kind}\n`);
     }
     if (report.envelope_only) {
-      process.stdout.write("scope: envelope-only — members not verified\n");
+      process.stdout.write("scope: envelope-only - members not verified\n");
     }
     if (report.members.checked) {
       process.stdout.write(

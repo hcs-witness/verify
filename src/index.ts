@@ -106,6 +106,10 @@ export {
   type AnchorStatus,
 } from "./anchor.js";
 export { proofFingerprint } from "./fingerprint.js";
+export {
+  type ExecutionWindowStatus,
+  type VerificationExecutionWindow,
+} from "./authenticity.js";
 export { verifyProofV4, hasProofV4Coherence } from "./verify-v4.js";
 export {
   verifyBundleMembers,

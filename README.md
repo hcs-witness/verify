@@ -1,6 +1,6 @@
 # @hcs-witness/verify
 
-Offline verification library and CLI for **HCS Witness** proofs —
+Offline verification library and CLI for **HCS Witness** proofs -
 vérificateur hors ligne des preuves HCS Witness.
 
 A proof is a signed document attesting that one or several humans
@@ -10,7 +10,7 @@ key validity windows, proof expiry at a caller-supplied time, Merkle
 inclusion, embedded OpenTimestamps anchors, and v4 multi-approver
 bundles.
 
-Runtime dependencies: two — `@noble/post-quantum` and `canonicalize`,
+Runtime dependencies: two - `@noble/post-quantum` and `canonicalize`,
 pinned to exact versions. ES256 and SHA-256 go through `node:crypto`.
 
 ## Installation
@@ -20,7 +20,7 @@ npm install --global @hcs-witness/verify   # CLI
 npm install @hcs-witness/verify            # library
 ```
 
-Requires Node.js **≥ 22** — no Node-24-only API is used at runtime
+Requires Node.js **≥ 22** - no Node-24-only API is used at runtime
 (tested in CI on Node 22 and 24; releases are built on Node 24).
 
 ## Verify a proof or bundle (CLI)
@@ -44,12 +44,14 @@ Options:
 
 - `--keys`: the public keyset (`keys.json` in an export, or
   `/.well-known/hcs-witness-keys.json` on the issuing service).
-- `--now`: reference time for expiry checks (default: no expiry check).
-- `--expected-keyset-sha256 <hex>`: pin the keyset — SHA-256 of its
+- `--now`: reference time for expiry checks (default: no expiry check
+  in the historical verdict; `execution_window` is still evaluated at
+  the current clock).
+- `--expected-keyset-sha256 <hex>`: pin the keyset - SHA-256 of its
   canonical JCS form, i.e. the value of the `ETag` served with
   `/.well-known/hcs-witness-keys.json`. Obtain it out of band; a mismatch makes
   the document `INVALID` with `KEYSET_PIN_MISMATCH`.
-- `--action`, `--context`, `--display`: action binding check — must be
+- `--action`, `--context`, `--display`: action binding check - must be
   given all three together or not at all. `--context` points to a JSON
   file with the same object sent with the approval request, `--display`
   is the exact text shown to the human. A mismatch makes the document
@@ -87,14 +89,16 @@ Exit codes:
 | code | meaning                                                                                               |
 | ---: | ----------------------------------------------------------------------------------------------------- |
 |  `0` | `VALID`                                                                                               |
-|  `1` | `INVALID` — forged, malformed, incoherent, expired at `--now`, binding mismatch, or incoherent anchor |
-|  `2` | `INCONCLUSIVE` — nothing false was found, but verification is incomplete                              |
+|  `1` | `INVALID` - forged, malformed, incoherent, expired at `--now`, binding mismatch, or incoherent anchor |
+|  `2` | `INCONCLUSIVE` - nothing false was found, but verification is incomplete                              |
 |  `3` | usage, I/O or internal error                                                                          |
 
 ```console
 $ hcs-witness-verify proofs/ggp_01JZ….json --keys keys.json
 proof_id: ggp_01JZFXANCH0REDPR00FV2TEST9
 status: VALID
+authenticity: authentic
+execution_window: closed (closes at 2026-01-15T10:05:00Z)
 presence: measured, not yet rated (challenge: numeric, synced passkey)
 anchor: confirmed
 anchor: merkle inclusion OK
@@ -108,7 +112,7 @@ The high-level verdict has three values:
 
 - `VALID`: every requested check completed successfully.
 - `INVALID`: the document is forged, malformed or incoherent. The
-  precise machine-readable code is in `errors` — for example
+  precise machine-readable code is in `errors` - for example
   `ES256_SIG_INVALID`, `MEMBER_SHA256_MISMATCH`,
   `MEMBER_DUPLICATE_APPROVER`, `ANCHOR_INVALID` or `ACTION_MISMATCH`.
 - `INCONCLUSIVE`: no falsehood was found, but verification could not
@@ -135,6 +139,11 @@ With `--json`, the CLI emits exactly one JSON object. Version
   "inconclusive": [],
   "reasons": [],
   "envelope_only": false,
+  "authentic": true,
+  "execution_window": {
+    "state": "open",
+    "closes_at": "2026-12-01T11:00:00.000Z"
+  },
   "members": { "checked": true, "count": 2 },
   "anchor": {
     "status": "absent",
@@ -158,6 +167,13 @@ Field semantics:
   `MEMBERS_NOT_VERIFIED`, `ANCHOR_UNCONFIRMED`).
 - `reasons`: precise v3 assurance-coherence reasons when present.
 - `envelope_only`: true only when members were deliberately not checked.
+- `authentic`: true when no authenticity error was found. This boolean
+  never expires: `PROOF_EXPIRED` is an execution-window error, not an
+  authenticity error.
+- `execution_window.state`: `open` when the reference time is not after
+  the signed expiry instant, otherwise `closed`. `execution_window.closes_at`
+  is the signed `expires_at` value of the proof or v4 envelope; it is `null`
+  only when no such value can be read from malformed input.
 - `members.checked` and `members.count`: whether the member chain was
   checked, and how many member entries were examined.
 - `anchor.status`: `absent`, `invalid`, `pending` or `confirmed` for the
@@ -177,9 +193,67 @@ human diagnostic, not a machine-stable code. For internal errors it is the
 generic string `internal error`: exception messages, stack traces and proof
 data are not included.
 
+## Authenticity and execution window
+
+ADR 0073 separates two questions that the historical `verdict` cannot
+represent by itself:
+
+1. **Authenticity**: was this document signed by Witness, without
+   alteration, for this human decision? A positive answer is definitive
+   and does not expire.
+2. **Execution window**: may the action still be executed on the basis
+   of this proof? That answer depends on time and closes at the signed
+   `expires_at` instant.
+
+`PROOF_EXPIRED` therefore remains in `errors` exactly as in 2.1.0, but
+it is classified as a closed execution window, never as an authenticity
+failure. Compatibility is additive: for the same input and options, the
+`verdict`, `errors`, `inconclusive` and all other 2.1.0 fields are
+unchanged; only `authentic` and `execution_window` are added.
+
+Without `--now` or `opts.now`, the historical expiry check is still not
+part of the verdict, but `execution_window` is evaluated at the current
+clock. Pin the time explicitly when a deterministic report is required.
+For a v4 bundle, the window is the envelope window. A member proof that
+is expired only does not make the bundle non-authentic, although the
+historical aggregate `MEMBER_PROOF_INVALID` is preserved unchanged.
+
+The proof format itself is unchanged: no execution-window duration field
+is added to v1-v4 schemas. Platform-side rules may choose a duration for
+future proofs; verifiers only read the signed `expires_at` instant.
+
+Human CLI output displays the three ADR states as:
+
+- `authenticity: authentic` when no authenticity error exists;
+- `authenticity: confirming` when signatures are valid but the Bitcoin
+  anchor is still `ANCHOR_UNCONFIRMED`;
+- `authenticity: not_authentic` when a cryptographic, structural or
+  action-binding check fails.
+
+The precise error codes remain the machine-readable cause. They cover
+the ADR categories: signature (`ES256_HIGH_S`), unknown key
+(`ES256_KID_UNKNOWN`, `MLDSA_KID_UNKNOWN`, key validity and keyset
+errors), modified content (signature mismatches, schema or coherence
+failures and bundle-member linkage failures), and action binding
+(`ACTION_MISMATCH`, `CONTEXT_MISMATCH`, `DISPLAY_MISMATCH`). Anchor
+failures are also authenticity failures once they are invalid or required
+and absent; a pending anchor alone is the confirmation state above.
+
+Example of an authentic proof whose execution window is closed:
+
+```console
+status: INVALID (PROOF_EXPIRED)
+authenticity: authentic
+execution_window: closed (closes at 2026-06-01T01:00:00Z)
+```
+
+The historical verdict remains `INVALID` at an explicit `--now` after
+expiry. For execution authorization, `verifyBeforeExecute` is unchanged:
+it still refuses a closed window before any replay reservation.
+
 ## Autoriser une exécution
 
-> **Avertissement — `verifyDocument` seul ne suffit pas.**
+> **Avertissement - `verifyDocument` seul ne suffit pas.**
 > `verifyDocument` atteste l'authenticité et la cohérence hors ligne
 > d'un document. Il accepte une preuve de **refus** correctement signée,
 > une preuve valide émise pour **un autre tenant**, et la même preuve
@@ -227,7 +301,7 @@ hors bornes, épinglage absent ou mal formé, horloge invalide) lèvent une
 
 ### Exemple complet avec PostgreSQL
 
-Table de rejeu — la clé est unique et la rétention est bornée :
+Table de rejeu - la clé est unique et la rétention est bornée :
 
 ```sql
 CREATE TABLE witness_replay_keys (
@@ -351,17 +425,17 @@ if (report.verdict === "VALID") {
 
 Lower-level exports remain available:
 
-- `verifyProof` — unchanged individual-proof verifier for `v:1` to
+- `verifyProof` - unchanged individual-proof verifier for `v:1` to
   `v:3`; it intentionally does not accept v4 envelopes because an
   envelope alone is not a complete multi-approver verification.
-- `verifyProofV4` — envelope authenticity and coherence only; use
+- `verifyProofV4` - envelope authenticity and coherence only; use
   `verifyDocument` unless envelope-only verification is deliberate.
-- `verifyBundleMembers` — member-chain linkage rules.
-- `verifyBundle` — convenience wrapper around `verifyDocument` for a
+- `verifyBundleMembers` - member-chain linkage rules.
+- `verifyBundle` - convenience wrapper around `verifyDocument` for a
   bundle.
-- `verifyAnchor` — detailed anchor inspection, including `status`.
-- `checkActionBinding` — action/context/display binding for v1-v4.
-- `proofFingerprint` — exact member fingerprint definition:
+- `verifyAnchor` - detailed anchor inspection, including `status`.
+- `checkActionBinding` - action/context/display binding for v1-v4.
+- `proofFingerprint` - exact member fingerprint definition:
   SHA-256 hex of the RFC 8785 JCS serialization of the complete member
   document, signatures included, root `anchor` excluded.
 
@@ -409,7 +483,7 @@ anchors are optional: absent or pending member anchors are neutral,
 while a present but incoherent member anchor invalidates the bundle
 with `MEMBER_ANCHOR_INVALID`.
 
-### What `approver_distinctness` proves — and does not prove
+### What `approver_distinctness` proves - and does not prove
 
 - `credential`: the member proofs use distinct `subject_ref` values and
   distinct `human_factor.credential_id_sha256` digests. This does **not**
@@ -423,8 +497,8 @@ with `MEMBER_ANCHOR_INVALID`.
   correctly, nor real-world distinctness if the issuer, tenant policy or
   identity provider was compromised or misconfigured.
 
-`org_identity` never contains plaintext identity data — no name, email,
-UPN, raw subject/object identifier or raw issuer — only `v`, `key_v`,
+`org_identity` never contains plaintext identity data - no name, email,
+UPN, raw subject/object identifier or raw issuer - only `v`, `key_v`,
 `subject_kind` (`entra_oid` or `oidc_sub`), the issuer SHA-256 digest,
 an opaque pseudonym and `bound_at`.
 
@@ -474,7 +548,7 @@ which case they make it `INVALID`.
   `UNSUPPORTED_VERSION`. `proofV1Schema`/`proofV2Schema` remain
   byte-for-byte compatible with previously emitted proofs.
 - The ML-DSA context string `gateguard:proof:v1` and JCS (RFC 8785)
-  canonicalization are part of the signed format — they are immutable
+  canonicalization are part of the signed format - they are immutable
   and retained verbatim for all versions, including v4.
 - A new verifier release keeps verifying all previously published format
   versions; dropping one requires a major release announced ≥ 12 months
@@ -498,7 +572,7 @@ The real publication process (described, not run from a working copy):
    `npm pack --dry-run`). Guard steps fail if the tag does not equal the
    package version or if the tagged commit is not contained in `main`.
 3. `npm publish --provenance --tag <dist-tag>` runs with **npm trusted
-   publishing (OIDC)** — versions containing a hyphen use `next`,
+   publishing (OIDC)** - versions containing a hyphen use `next`,
    stable versions use `latest`; no npm access token exists anywhere.
 4. The published tarball carries a **Sigstore provenance** statement
    linking it to the GitHub Actions run and commit; verifiable with
@@ -507,7 +581,7 @@ The real publication process (described, not run from a working copy):
 ## Verify the package provenance
 
 Every release is published from GitHub Actions via **npm trusted
-publishing (OIDC)** with Sigstore provenance — no access token exists
+publishing (OIDC)** with Sigstore provenance - no access token exists
 anywhere.
 
 ```bash
@@ -520,7 +594,7 @@ and commit in [hcs-witness/verify](https://github.com/hcs-witness/verify).
 
 ## Security
 
-Vulnerability reports: **contact@ia-solution.fr** — see
+Vulnerability reports: **contact@ia-solution.fr** - see
 [SECURITY.md](SECURITY.md). This package performs **zero network
 access**: any network I/O is a security defect.
 
@@ -531,7 +605,7 @@ access**: any network I/O is a security defect.
 `@hcs-witness/verify` nécessite Node.js **≥ 22** et vérifie hors ligne les preuves HCS Witness :
 signatures ES256 (P-256, low-S) et ML-DSA-65, fenêtres de validité des
 clés, inclusion Merkle, ancres OpenTimestamps et bundles v4 à plusieurs
-approbateurs — **sans aucun accès réseau**.
+approbateurs - **sans aucun accès réseau**.
 
 ```bash
 npm install --global @hcs-witness/verify
@@ -542,7 +616,7 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   bundle complet `{"type":"hcs-witness-bundle","version":1,…}`.
 - Verdicts : `VALID` (toutes les vérifications demandées aboutissent),
   `INVALID` (document faux, malformé ou incohérent) et `INCONCLUSIVE`
-  (rien de faux, mais vérification incomplète — membres absents,
+  (rien de faux, mais vérification incomplète - membres absents,
   vérification `--envelope-only`, ancre de niveau supérieur pending).
 - Codes de sortie : `0` VALID, `1` INVALID, `2` INCONCLUSIVE,
   `3` erreur d'usage, d'E/S ou interne.
@@ -563,7 +637,7 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   sérialisation JCS RFC 8785 du document membre complet, signatures
   comprises, `anchor` racine exclue.
 - Distinction des approbateurs : `credential` prouve seulement des
-  `subject_ref` et credentials distincts — pas nécessairement deux
+  `subject_ref` et credentials distincts - pas nécessairement deux
   personnes. `org_identity` exige un bloc `org_identity` signé dans
   chaque membre et des pseudonymes organisationnels distincts ; le
   vérificateur ne prouve ni la bonne exécution de la cérémonie IdP ni
@@ -576,7 +650,7 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
 - Rapport JSON stable : `report_version: 1`, `verdict`,
   `input_kind`, `errors`, `inconclusive`, `members`, `anchor` et
   `binding` documentés dans la section anglaise.
-- **Avertissement exécution** : `verifyDocument` seul ne suffit pas —
+- **Avertissement exécution** : `verifyDocument` seul ne suffit pas -
   il accepte un refus signé, une preuve d'un autre tenant et les rejeux.
   Pour autoriser une action, utiliser `verifyBeforeExecute` avec un
   `ReplayGuard` transactionnel fourni par l'appelant ; la section

@@ -228,7 +228,7 @@ function makeBundle(options: {
   };
 }
 
-describe("verifyBeforeExecute — autorisations", () => {
+describe("verifyBeforeExecute - autorisations", () => {
   it("autorise une preuve individuelle approuvée et consomme ses deux clés une fois", async () => {
     const proof = makeProof();
     const replay = new MemoryReplayGuard();
@@ -288,7 +288,7 @@ describe("verifyBeforeExecute — autorisations", () => {
   });
 });
 
-describe("verifyBeforeExecute — refus fermés", () => {
+describe("verifyBeforeExecute - refus fermés", () => {
   it("refuse une preuve de refus valide", async () => {
     const replay = new MemoryReplayGuard();
     const result = await execute(makeProof({ decision: "denied" }), {}, replay);
@@ -340,6 +340,22 @@ describe("verifyBeforeExecute — refus fermés", () => {
     expect(result.allow).toBe(false);
     if (result.allow) throw new Error("unexpected allow");
     expect(result.codes).toContain("PROOF_TOO_OLD");
+  });
+
+  it("refuse une preuve authentique dont la fenêtre est close avant tout rejeu", async () => {
+    const replay = new MemoryReplayGuard();
+    const result = await verifyBeforeExecute(makeProof(), baseExpect(), {
+      keyset,
+      expectedKeysetSha256: KEYSET_PIN,
+      replay,
+      now: new Date("2026-06-01T01:00:01Z"),
+    });
+    expect(result.allow).toBe(false);
+    if (result.allow) throw new Error("unexpected allow");
+    expect(result.codes).toContain("PROOF_EXPIRED");
+    expect(result.report.authentic).toBe(true);
+    expect(result.report.execution_window.state).toBe("closed");
+    expect(replay.calls).toHaveLength(0);
   });
 
   it("refuse une preuve émise dans le futur au-delà du décalage toléré", async () => {
@@ -474,7 +490,7 @@ describe("verifyBeforeExecute — refus fermés", () => {
   });
 });
 
-describe("verifyBeforeExecute — paramètres d'appel", () => {
+describe("verifyBeforeExecute - paramètres d'appel", () => {
   it("rejette les quorum et âges invalides comme erreurs de programmation", async () => {
     for (const requiredApprovals of [0, 6, 1.5]) {
       await expect(execute(makeProof(), { requiredApprovals })).rejects.toThrow(

@@ -1,0 +1,790 @@
+{
+  "generated_from": "2.1.0",
+  "cases": {
+    "v1-valid-no-now": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "proof",
+        "proof_id": "ggp_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v1-valid-before-expiry": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "proof",
+        "proof_id": "ggp_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v1-expired": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "proof",
+        "proof_id": "ggp_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "errors": [
+          "PROOF_EXPIRED"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v2-anchored-no-now": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "proof",
+        "proof_id": "ggp_01JZFXANCH0REDPR00FV2TEST9",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "confirmed",
+          "inclusion": true,
+          "ots_matches_root": true,
+          "bitcoin_block_height": 915042,
+          "pending_calendars": [
+            "https://fixture.example/calendar"
+          ]
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v3-valid-no-now": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "proof",
+        "proof_id": "ggp_01K9V3VECTPR00FV3TEST0000A",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-valid-approved-2of2": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-valid-denied-single": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVDENXED00000000",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 1
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-valid-org-identity-2of2": {
+      "report": {
+        "report_version": 1,
+        "verdict": "VALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-member-missing": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_COUNT_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 1
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-member-sha256": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_SHA256_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-duplicate-proof": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "SCHEMA_INVALID",
+          "MEMBER_DUPLICATE_APPROVER",
+          "MEMBER_DUPLICATE_APPROVER"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-same-approver": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_DUPLICATE_APPROVER"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-member-other-subject": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_SUBJECT_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-member-sig": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_PROOF_INVALID",
+          "MEMBER_DECISION_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-member-order": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_ORDER_MISMATCH",
+          "MEMBER_ORDER_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-same-org-identity": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_DUPLICATE_ORG_IDENTITY"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-org-member-unlinked": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "MEMBER_ORG_IDENTITY_MISSING",
+          "APPROVER_DISTINCTNESS_INCONSISTENT"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-distinctness-inconsistent": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "APPROVER_DISTINCTNESS_INCONSISTENT"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-required-over-count": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "SCHEMA_INVALID"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-required-out-of-bounds": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "SCHEMA_INVALID",
+          "SCHEMA_INVALID"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-invalid-envelope-altered": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "ES256_SIG_INVALID",
+          "MLDSA_SIG_INVALID"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-envelope-alone": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INCONCLUSIVE",
+        "input_kind": "v4_envelope",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [],
+        "inconclusive": [
+          "MEMBERS_REQUIRED"
+        ],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-envelope-only": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INCONCLUSIVE",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [],
+        "inconclusive": [
+          "MEMBERS_NOT_VERIFIED"
+        ],
+        "reasons": [],
+        "envelope_only": true,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-require-anchor-absent": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "ANCHOR_REQUIRED"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "v4-binding-mismatch": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "ACTION_MISMATCH",
+          "CONTEXT_MISMATCH",
+          "DISPLAY_MISMATCH"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "mismatch",
+          "errors": [
+            "ACTION_MISMATCH",
+            "CONTEXT_MISMATCH",
+            "DISPLAY_MISMATCH"
+          ]
+        }
+      }
+    },
+    "v4-expired": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "v4_bundle",
+        "proof_id": "ggp_01K9S11V4ENVEX0PE000000000",
+        "errors": [
+          "PROOF_EXPIRED",
+          "MEMBER_PROOF_INVALID",
+          "MEMBER_PROOF_INVALID"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": true,
+          "count": 2
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    },
+    "malformed-empty": {
+      "report": {
+        "report_version": 1,
+        "verdict": "INVALID",
+        "input_kind": "proof",
+        "errors": [
+          "SCHEMA_INVALID"
+        ],
+        "inconclusive": [],
+        "reasons": [],
+        "envelope_only": false,
+        "members": {
+          "checked": false,
+          "count": 0
+        },
+        "anchor": {
+          "status": "absent",
+          "inclusion": false,
+          "ots_matches_root": null,
+          "bitcoin_block_height": null,
+          "pending_calendars": []
+        },
+        "binding": {
+          "status": "not_checked",
+          "errors": []
+        }
+      }
+    }
+  }
+}
