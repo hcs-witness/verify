@@ -1,0 +1,247 @@
+{
+  "type": "presencebench:report:v1",
+  "report_id": "rpt_01JVEC0000000000000000001A",
+  "supersedes": null,
+  "issued_at": "2026-12-08T12:00:00Z",
+  "notice": {
+    "fr": "Évaluation interne. Méthode : ISO/IEC 30107-3 pour les attaques par présentation, CEN/TS 18099 pour les attaques par injection.",
+    "en": "Internal evaluation. Method: ISO/IEC 30107-3 for presentation attacks, CEN/TS 18099 for injection attacks."
+  },
+  "operated_by": {
+    "fr": "Banc opéré par IA Solution, éditeur de HCS Witness.",
+    "en": "Bench operated by IA Solution, publisher of HCS Witness."
+  },
+  "campaign": {
+    "id": "cmp_01JVECT00000000000000000AA",
+    "protocol_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "candidate": {
+    "engine_version": "1.4.0",
+    "engine_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "threshold_set_id": "fus-4.cal-1",
+    "threshold_set_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "dataset": {
+    "split": "test",
+    "format": "integral",
+    "scope": "cpv:5|level:standard|kind:baseline",
+    "window": "all",
+    "dataset_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "candidates_measured_before": 0
+  },
+  "taxonomy": {
+    "version": 2,
+    "types": [
+      {
+        "type": "script_dom",
+        "family": "A",
+        "attack_class": "injection",
+        "method": "CEN/TS 18099"
+      }
+    ]
+  },
+  "conditions": {
+    "humans": 30,
+    "attack_instances": 10,
+    "sessions": 120,
+    "trials_by_type": {
+      "script_dom": 60
+    },
+    "device_classes": {
+      "desktop": 120
+    }
+  },
+  "results": {
+    "apcer_published": {
+      "value": 0.05,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      },
+      "worst_type": "script_dom"
+    },
+    "bpcer_first_attempt": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "bpcer_simulated_retry": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "apnrr": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "bpnrr": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "by_type": [
+      {
+        "type": "script_dom",
+        "family": "A",
+        "attack_class": "injection",
+        "metric_name": "injection_attack_acceptance_rate",
+        "presentations": 60,
+        "clusters": 5,
+        "value": 0.05,
+        "interval_official": {
+          "method": "cluster_bootstrap_percentile",
+          "level": 0.95,
+          "B": 10000,
+          "seed": 42,
+          "low": 0.04,
+          "high": 0.06
+        },
+        "interval_wilson": {
+          "method": "wilson",
+          "level": 0.95,
+          "unit": "sessions",
+          "warning": "suppose l'indépendance des sessions",
+          "low": 0.045,
+          "high": 0.055
+        }
+      }
+    ]
+  },
+  "attention": {},
+  "bootstrap": {
+    "B": 10000,
+    "seed": 42
+  },
+  "roles": {
+    "single_person": true,
+    "note": {
+      "fr": "Les quatre rôles du banc sont tenus par une seule personne ; compensations : règles écrites avant collecte, portes automatiques, journal vérifiable.",
+      "en": "The four bench roles are held by one person; compensations: rules written before collection, automatic gates, verifiable log."
+    }
+  },
+  "limits": [
+    {
+      "fr": "Les motifs d'exclusion arbitrés ne figurent pas dans le rapport : ils restent consignés dans la file d'arbitrage interne du banc.",
+      "en": "Arbitrated exclusion motives are not in the report: they remain recorded in the bench's internal arbitration queue."
+    },
+    {
+      "fr": "Les retraits de consentement intervenus pendant la campagne ne figurent pas dans le rapport : l'instantané est un agrégat qui ne les porte pas.",
+      "en": "Consent withdrawals during the campaign are not in the report: the snapshot is an aggregate that does not carry them."
+    },
+    {
+      "fr": "Le banc mesure le moteur de vérification de présence, pas l'infrastructure de Witness : réseau, charge et latence serveur de production sont hors du périmètre.",
+      "en": "The bench measures the presence verification engine, not the Witness infrastructure: network, load and production server latency are out of scope."
+    },
+    {
+      "fr": "Un rejeu n'est valable que pour une candidate qui consomme le protocole de capture de la campagne ; un changement de protocole exige une nouvelle campagne.",
+      "en": "A replay is only valid for a candidate consuming the campaign's capture protocol; a protocol change requires a new campaign."
+    },
+    {
+      "fr": "L'attaquant ne reçoit aucun verdict pendant la collecte : le banc ne mesure pas une attaque qui s'adapte aux refus successifs.",
+      "en": "The attacker receives no verdict during collection: the bench does not measure an attack that adapts to successive refusals."
+    },
+    {
+      "fr": "La « nouvelle tentative simulée » est jouée par le protocole à un rang tiré au hasard, jamais après un refus réel : en usage réel, une nouvelle tentative suit un refus.",
+      "en": "The simulated retry is played by the protocol at a randomly drawn rank, never after a real refusal: in real use, a retry follows a refusal."
+    },
+    {
+      "fr": "Pour la famille H (attention), la vérité terrain est la consigne donnée, fixée à la création de la session ; le respect de la consigne n'est pas vérifiable.",
+      "en": "For family H (attention), the ground truth is the instruction given, fixed at session creation; compliance with the instruction is not verifiable."
+    },
+    {
+      "fr": "La classe normative de chaque type est le classement provisoire de l'ADR 0022 : le texte de la CEN/TS 18099 n'a pas été vérifié sur pièces à la date d'émission ; « taux d'acceptation des attaques par injection » est un nom provisoire.",
+      "en": "The normative class of each type is the provisional classification of ADR 0022: the CEN/TS 18099 text had not been verified on its face at issuance; \"injection attack acceptance rate\" is a provisional name."
+    },
+    {
+      "fr": "Des rejeux répétés sur le même jeu de test finissent par l'user : le nombre de candidates déjà mesurées figure dans dataset.candidates_measured_before.",
+      "en": "Repeated replays on the same test dataset eventually wear it out: the number of candidates already measured is in dataset.candidates_measured_before."
+    },
+    {
+      "fr": "Le banc ne mesure ni ne prouve l'identité : aucune identification de personne (option A). Une victime présente, attentive et trompée n'est pas mesurable par la présence.",
+      "en": "The bench neither measures nor proves identity: no person identification (option A). A present, attentive and deceived victim cannot be measured by presence."
+    }
+  ],
+  "sig": {
+    "es256": {
+      "kid": "jdJng7SsRwhxdc3qfMxOFrox6ssw0jx9ZTomkaC4TDo",
+      "value": "hxdzMu_aNs0FcmyZfYwR6w9esuMtKEDhin75fMc6fFBeaqMn2SOCfUY9jzLpQdjXFPm9iFX5H4LdxAbk1CWyJA"
+    }
+  }
+}

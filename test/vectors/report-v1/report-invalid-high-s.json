@@ -1,0 +1,251 @@
+{
+  "type": "presencebench:report:v1",
+  "report_id": "rpt_01JVEC0000000000000000001A",
+  "supersedes": null,
+  "issued_at": "2026-12-08T12:00:00Z",
+  "notice": {
+    "fr": "Évaluation interne. Méthode : ISO/IEC 30107-3 pour les attaques par présentation, CEN/TS 18099 pour les attaques par injection.",
+    "en": "Internal evaluation. Method: ISO/IEC 30107-3 for presentation attacks, CEN/TS 18099 for injection attacks."
+  },
+  "operated_by": {
+    "fr": "Banc opéré par IA Solution, éditeur de HCS Witness.",
+    "en": "Bench operated by IA Solution, publisher of HCS Witness."
+  },
+  "campaign": {
+    "id": "cmp_01JVECT00000000000000000AA",
+    "protocol_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "candidate": {
+    "engine_version": "1.4.0",
+    "engine_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "threshold_set_id": "fus-4.cal-1",
+    "threshold_set_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "dataset": {
+    "split": "test",
+    "format": "integral",
+    "scope": "cpv:5|level:standard|kind:baseline",
+    "window": "all",
+    "dataset_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "candidates_measured_before": 0
+  },
+  "taxonomy": {
+    "version": 2,
+    "types": [
+      {
+        "type": "script_dom",
+        "family": "A",
+        "attack_class": "injection",
+        "method": "CEN/TS 18099"
+      }
+    ]
+  },
+  "conditions": {
+    "humans": 30,
+    "attack_instances": 10,
+    "sessions": 120,
+    "trials_by_type": {
+      "script_dom": 60
+    },
+    "device_classes": {
+      "desktop": 120
+    }
+  },
+  "results": {
+    "apcer_published": {
+      "value": 0.05,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      },
+      "worst_type": "script_dom"
+    },
+    "bpcer_first_attempt": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "bpcer_simulated_retry": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "apnrr": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "bpnrr": {
+      "value": 0.05,
+      "n": 120,
+      "clusters": 10,
+      "interval_official": {
+        "method": "cluster_bootstrap_percentile",
+        "level": 0.95,
+        "B": 10000,
+        "seed": 42,
+        "low": 0.04,
+        "high": 0.06
+      },
+      "interval_wilson": {
+        "method": "wilson",
+        "level": 0.95,
+        "unit": "sessions",
+        "warning": "suppose l'indépendance des sessions",
+        "low": 0.045,
+        "high": 0.055
+      }
+    },
+    "by_type": [
+      {
+        "type": "script_dom",
+        "family": "A",
+        "attack_class": "injection",
+        "metric_name": "injection_attack_acceptance_rate",
+        "presentations": 60,
+        "clusters": 5,
+        "value": 0.05,
+        "interval_official": {
+          "method": "cluster_bootstrap_percentile",
+          "level": 0.95,
+          "B": 10000,
+          "seed": 42,
+          "low": 0.04,
+          "high": 0.06
+        },
+        "interval_wilson": {
+          "method": "wilson",
+          "level": 0.95,
+          "unit": "sessions",
+          "warning": "suppose l'indépendance des sessions",
+          "low": 0.045,
+          "high": 0.055
+        }
+      }
+    ]
+  },
+  "attention": {},
+  "bootstrap": {
+    "B": 10000,
+    "seed": 42
+  },
+  "roles": {
+    "single_person": true,
+    "note": {
+      "fr": "Les quatre rôles du banc sont tenus par une seule personne ; compensations : règles écrites avant collecte, portes automatiques, journal vérifiable.",
+      "en": "The four bench roles are held by one person; compensations: rules written before collection, automatic gates, verifiable log."
+    }
+  },
+  "limits": [
+    {
+      "fr": "Les motifs d'exclusion arbitrés ne figurent pas dans le rapport : ils restent consignés dans la file d'arbitrage interne du banc.",
+      "en": "Arbitrated exclusion motives are not in the report: they remain recorded in the bench's internal arbitration queue."
+    },
+    {
+      "fr": "Les retraits de consentement intervenus pendant la campagne ne figurent pas dans le rapport : l'instantané est un agrégat qui ne les porte pas.",
+      "en": "Consent withdrawals during the campaign are not in the report: the snapshot is an aggregate that does not carry them."
+    },
+    {
+      "fr": "Le banc mesure le moteur de vérification de présence, pas l'infrastructure de Witness : réseau, charge et latence serveur de production sont hors du périmètre.",
+      "en": "The bench measures the presence verification engine, not the Witness infrastructure: network, load and production server latency are out of scope."
+    },
+    {
+      "fr": "Un rejeu n'est valable que pour une candidate qui consomme le protocole de capture de la campagne ; un changement de protocole exige une nouvelle campagne.",
+      "en": "A replay is only valid for a candidate consuming the campaign's capture protocol; a protocol change requires a new campaign."
+    },
+    {
+      "fr": "L'attaquant ne reçoit aucun verdict pendant la collecte : le banc ne mesure pas une attaque qui s'adapte aux refus successifs.",
+      "en": "The attacker receives no verdict during collection: the bench does not measure an attack that adapts to successive refusals."
+    },
+    {
+      "fr": "La « nouvelle tentative simulée » est jouée par le protocole à un rang tiré au hasard, jamais après un refus réel : en usage réel, une nouvelle tentative suit un refus.",
+      "en": "The simulated retry is played by the protocol at a randomly drawn rank, never after a real refusal: in real use, a retry follows a refusal."
+    },
+    {
+      "fr": "Pour la famille H (attention), la vérité terrain est la consigne donnée, fixée à la création de la session ; le respect de la consigne n'est pas vérifiable.",
+      "en": "For family H (attention), the ground truth is the instruction given, fixed at session creation; compliance with the instruction is not verifiable."
+    },
+    {
+      "fr": "La classe normative de chaque type est le classement provisoire de l'ADR 0022 : le texte de la CEN/TS 18099 n'a pas été vérifié sur pièces à la date d'émission ; « taux d'acceptation des attaques par injection » est un nom provisoire.",
+      "en": "The normative class of each type is the provisional classification of ADR 0022: the CEN/TS 18099 text had not been verified on its face at issuance; \"injection attack acceptance rate\" is a provisional name."
+    },
+    {
+      "fr": "Des rejeux répétés sur le même jeu de test finissent par l'user : le nombre de candidates déjà mesurées figure dans dataset.candidates_measured_before.",
+      "en": "Repeated replays on the same test dataset eventually wear it out: the number of candidates already measured is in dataset.candidates_measured_before."
+    },
+    {
+      "fr": "Le banc ne mesure ni ne prouve l'identité : aucune identification de personne (option A). Une victime présente, attentive et trompée n'est pas mesurable par la présence.",
+      "en": "The bench neither measures nor proves identity: no person identification (option A). A present, attentive and deceived victim cannot be measured by presence."
+    }
+  ],
+  "sig": {
+    "es256": {
+      "kid": "jdJng7SsRwhxdc3qfMxOFrox6ssw0jx9ZTomkaC4TDo",
+      "value": "hxdzMu_aNs0FcmyZfYwR6w9esuMtKEDhin75fMc6fFChlVzXJtx9g7nCcM0Wvicop-09JVEefwIV9cPeKD1zLQ"
+    },
+    "mldsa65": {
+      "kid": "qvKP-tXvOsN3tpb0tlSiOX_vK1O0h_AFMEp05UCN-lc",
+      "value": "oEzugArwbA0hZACASvj_v3j5lIjhlAPDz5sXSceJmPhu-Uk2g8mue98bO--_OAz_z_0TDTFpjWxn7kAU_l9pIES7RqtVv32G5m-ymxf1uXP0EZSirsnbeRLo_pCHbPtVZUCWNoIx2lh1F1wAGbbbxBXeygOh9p2kzZsKqrIoPsShAGPRTMGvO2s2PO12XuASZiVQ0xzRVlgtJ1swsBSkMj46TbHQsWAuuSpTFYfnj7N1kpCfa0uMplCZ0J760r8ZwWjak87Kxeo0QHLFHjRoqy4vwHuj5IFbWQELF80-2gWITRc8dJaU17zIeKfI863zpA0Ej-04_e9lcryfREHH16phogOqNK7dEGy9mxj1x5v6UjVXX-KKsaqFUhOXJhWq2joWculnHu8WhtldWrSUJelcQ5dGIoXpem3aPneEYugMiC88xH09opjYPF0WH0cVNFtPUxbG2f6WSFvlN78kwtQ1YfuQ6LnURLNcTfLaizHN5J1BwY0ayoK3b7H7gSjotX_PVIhoY7h6eZJzc5mIh07yqtX6I8i3WBSrpvwab8Qz48uzK68UY4cquTj6qohCd7Nwwpfzx7EYp94v4VtKpm-qx47r0Da0KxaUr1Dh0DOf0yQ7wRnsarr5noeh6PoJAoC6-dJOkCjqQ7m4jomlavxKFNdjKHMBkN5Qn3rSjo8q6Gxklxbk0olm3K8s2zcFgnVUXEQlBlz0m5lHL4OIq3LpDmo1unYtz48ELemoY3rvWrebR5UW0-ZV9GtLmVA3g8CUaWape_wrUV7f3TrnNr6y4o_uRXUiKdzyAWjjZXwN2YxQsxknW8Tp5rQmqxbr1cCVpRIPbtkGze79rfdx4bydgHZDb1qHNQFqYmXCO_0g0DUcbvTehcavoRTR75tYgCPA8RcjgXIaKqsGXMq_lRO1bmcZ6ZhpQT9bkdkYyal2J-Z_1AvVnjGPhlg0ixoVYkQqiGPnUO5KpwoNHfTGW1xJ0gfP-NjMe9qsraNpbV9wAOA0QwkdIRXxdjSYD938lgN_h61bqc-gqFpMqgWI5dfdHms5b7MQR2h9lHmyt6hEAK8djHdkgfUhuFjxu5W70PwXIjmlSkpZeRgfzSX1QoSnBeG_45u3kfa1GB6uQm-qdFe1rk9X9hJi8xL9-MSozxiECecAXJ9ODU51Ppjjj7bX9cSkW7JDu6oDz9NBx5c7B6D0qBpZlqqPYSNJQJdK0KvAuEH1pGyirv7k1gfO6Fry5vJ3olBn3-RnK3lTznSEnvBwS8U_OWe6HTrMtZuZmtZCPgpTh7rfm-Xkp3BArpCb4OHEEJyTTr-ZnlNlv6YXD89XPoGFnYzDTw91PDBA9QePMEqpE9cKg0rviXL343xOcBQcQfKG0eS9Apq7vf7AN-9HW5BaJdiPn2TsNR6dDDvyNX7GFBz3ALJ41fMdOnirpia7Jhk-j3hGmV985uEkqYkN2qBy4c6QBCIUCEVGsKLwxMbzqEMDpy2Q5uymaupohYjhv04lhZBunK4gtPYfGebpmtEV6BVUf1Hc8ff2okWsCnQUHmsBCGdWYsm5QJ_2WaCgkMjkyAE1trMWkYTHqTA0771-1rjRW4WezCu7TIZrgYN1Lodc1WS-o3ndlPoWinv7PZDlOuKBbTmwJDzE65yO7xz7rItNYvOT5UYvGPz-ud5xdfBrcVgfu944vOuCwQamdOi74Oow4Q_ICQrEp9Z_jUDnPLhJLcA3BOCVx0r3EZFMqJgLXw2fc7Wnym1mdPGxfgNqDmxwKy5W4s4lQuBTPZdw3FafcmbTnunMIZV1qZC9QMhz1QPBONGdlMeYcOxXr_lDiZft9ZTNlg8VFgjvLsCT7Ef8xDpLxvHecm7b4fvPGIv3nEUROEZuE8mAGMkIeTv3PTxWOy2wxXkO6KkBUq_VS6MkwL7sMzMgMGRgKSeR1PWdJVbN4ghLCVkTXUGs8niwrqOI67xXMSLVrLtKEEqKTaWphz2x6zl8huMPkhQ24I-Tm3HrtML5xo1wANzkBK9lRZhQ--L96Sx6NojC5RPvmBPK5-yaRv2smmVFNvQ_WxSZjO8TS0c57d1uIsfOKpO962r5OpRK8AWu4S241kmc7gfA3efc8Du8x_T9b1tj2OSDCB3HBzrMLNq7uVQz5g68ac-J--Tvpya9wn3_px4N9Oaf14iNthtFzyLpnjLvmjmRAfFEapD-lRzNa8GxeTEYMMGc1XcgG2mx09ZzQWwEhB3hWZmGL0NbdRgkVVAgxO7hn5R2vi-d-647UVDALXy4godnD3a6jhPxbiAEHY-r29NmGAYfE77m2y1wuBkCAa8APeqW4vRacr8txVBmQDEjEnByvWvgsEnG9Ex4flFtvCD2c5AD1MQmxQ7ui2CzpGk-miDto4FeDBjAT_p-DYX24WbpOPq1SiAGHKcJFEPWzOnIkhhASXxWct-oC6PhOwizQUyzH73MJ9R40PduOXEnLFCgpu3Ua4o79Kfc8sO8HrL4TzhhRB2t8i_lshqyaMk8dz0OYcpNq56_tJO-DZdM3OXJt68mGQUv_Tf4_XGiiBrhOOgqXdah4S1ByCn_X0FJRyNDjLAQwv4jv4Xe9s-tKw5_x6FX4zpwvCG7PJ6gxBc3UVuqdYXYlt6kQUlryrYTYiGMZbQbcjmkiuh4x21yO8IAwSihrEopWQCygr2hAJBLf_t32dcnEFZQCosBROjgv6NbC_yWsijIkjnG38OuUPQ5TdAqwO0CiG8UghFGVPIYDRozhd8ZXwCRBZXVXhS5ZoCzyf1ZjEwXo5dORvC-LJcfTZ8_eamJPTspTccR20CjJMTAPhJSFaLYULSv0N8oy5uhOMke4Wk0DYwJix_VcWSrvXb0RPQwr4x5corf6OPFcEBN0Vi-udkPENbxIZOifqeIKkEKBhoZ9ZJdJ20dE-T5qoklqDwagd6Ct9Z1iEdQcFnH6iYXc6FJrkf3Zki45rtgr00Vg8ZMYAfXul_xNN4VKpOL8fg_d9YKoB_d-kpXE-TdMg5e4GOVQBvx_ona1iEOgZ7o0IOb8HJF6R7HtRqO290IClAofb5iaWDUXGsQTmrvaz5hTWuWbLaQmJTgEqDra-h5YlFOBOJ5xhWypeBK4-3G4RO_5axSq_rgBtrM5unT8vrd_kmDrcNXrQZYp0r0VEFdXR2FTe-5XvjWRnFgQvemHCyzaY2HVKS8V7kVSateIKI6QFPTnov1NH7oghsABqe72MyuxEXZtoQPvVYkhulpUpGWUcv4-er3-qj3ogEouVmFgNyGy8oVyYAG5Ut29Cx9Ppu9BRDzcl2e2kafUvB7tp9IEV-wpfne8GmCJWKQt4ggEO0GwefpOfvFM1z8P311FAVviemnVs8fb_LB97TUbYlsFFbjGPati7EoB6rL3CTiAavkPaxa28dMT8Z3pSCxT-2WgKbTOpHkbyf2KDZRHQ1PGS1WTIPhfCBwH_maQi1VWo05RElFGf_G1sLrBkelXfOtQTyBfb3_MFXwUwe-_ZV4iAD_Y3NWwgYLtmUva9SCmh8zdaj5vZrgBHiIU0BDOa4heGlMPIVuYYavL7DwbJtl3heMmEMdpkY14CHpPCSXRlS1NFP1PuF7VM3z4k0B5jGXTKYKowDl0zDQti0vYCJXGDDy_gOdDOn4EQ-KHZ1GcEgrpTcOBrNqD9vQxNTXN90Mx3uh3YTss4A2WsSowbFiMAAmx5aHXwaT_WdAhRlBTaz56cT4VcpBLVN7rRM_-HUR4urNWlugtPmZlRNc4td0ozrezWaGM7p3H-1WATGjzCZQOXzoeBAzbdKN7_qB_Aa7mRNaYIwqMmzbtUphmaHbG0lTmKEzVwIx6mjzv76mB9AaPhTdwrbjlClMCrASjr5aCRXQdZeYwITUrQoVW4Aap0ea5vpBZFrDKrbA15dZFZL3AsLmsTLGR2l3KcP4W6UNwB9fbnlBvTzDCpwsX6Vyyu21LhTIAp6M5hkF5D1Ozfp4rXM5e8JmtKADjTXl9IKog0tcVvUD3mvJ8UTl1u6Y4iYJugjD4Fx5Ai3aXsL9rQ0kh7lOOUT0vGCwwBSba4tMPEYEG9f9dlvsSjBZ60tiwJ3xieY8BtZ0aq-2q0ZCRQp82vbYH5qliel435uxzgRm6tc8gtMhzhREwplmsXqUFPpvO7uNtPoaj4tDucBM5-8TVP4qYGCnv_pbmfU_HOvSysC8fPly_ZeLkY-kNVPaOSGA4Pj3Uiqcns54TCdEDiTbZeKhgff-RYpw9arMspusT7YWc1AXWkPhMb1Wlz5HR7t0cpm-Y2mNMwnb5J5tUtcsLMA9F78ZlTJ1upjgvmd9o6atRLACzXa6S0druMkBGB1KT1DL4BeS1gtRhM7_Fi1Ql67A5_FAQmJ7nL_Q3-SMmrLHAAAAAAAAAAAAAAAAAAAAAAAACAsQGCEl"
+    }
+  }
+}

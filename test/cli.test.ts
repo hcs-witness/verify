@@ -129,7 +129,7 @@ function boundFixture(decision: "approved" | "denied" = "approved"): {
   return { proofPath, keysPath, contextPath };
 }
 
-describe("hcs-witness-verify CLI — V1.3", () => {
+describe("hcs-witness-verify CLI - V1.3", () => {
   it("accepts a v:2 proof", () => {
     const r = run([
       "test/vectors/proof-v2-anchored.json",
@@ -246,7 +246,7 @@ describe("hcs-witness-verify CLI — V1.3", () => {
   });
 });
 
-describe("hcs-witness-verify CLI — V1.6 assurance coherence", () => {
+describe("hcs-witness-verify CLI - V1.6 assurance coherence", () => {
   it("exit 1 with the reason on an inconsistent v3 proof", () => {
     const dev = makeTestSigners();
     const raw = JSON.parse(
@@ -277,7 +277,7 @@ describe("hcs-witness-verify CLI — V1.6 assurance coherence", () => {
   });
 });
 
-describe("hcs-witness-verify CLI — v4 verdicts", () => {
+describe("hcs-witness-verify CLI - v4 verdicts", () => {
   const NOW = "2026-12-01T10:30:00.000Z";
 
   function args(file: string): string[] {
@@ -359,7 +359,7 @@ describe("hcs-witness-verify CLI — v4 verdicts", () => {
   });
 });
 
-describe("hcs-witness-verify CLI — contrôles sans état A1", () => {
+describe("hcs-witness-verify CLI - contrôles sans état A1", () => {
   const TENANT = "tnt_01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
   it("exit 0 when --tenant matches the proof tenant", () => {
@@ -422,5 +422,87 @@ describe("hcs-witness-verify CLI — contrôles sans état A1", () => {
     const { proofPath, keysPath } = boundFixture();
     const r = run([proofPath, "--keys", keysPath, "--max-age", "0"]);
     expect(r.code).toBe(3);
+  });
+});
+
+describe("hcs-witness-verify CLI - ADR 0073", () => {
+  it("affiche authentic et la fenêtre ouverte pour une preuve authentique", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([
+      proofPath,
+      "--keys",
+      keysPath,
+      "--now",
+      "2026-01-01T00:00:00Z",
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("authenticity: authentic");
+    expect(r.out).toContain(
+      "execution_window: open (closes at 2030-01-01T00:00:00Z)",
+    );
+  });
+
+  it("affiche authentic avec une fenêtre close pour PROOF_EXPIRED", () => {
+    const { proofPath, keysPath } = boundFixture();
+    const r = run([
+      proofPath,
+      "--keys",
+      keysPath,
+      "--now",
+      "2030-01-01T00:00:01Z",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("authenticity: authentic");
+    expect(r.out).toContain(
+      "execution_window: closed (closes at 2030-01-01T00:00:00Z)",
+    );
+  });
+
+  it("affiche confirming pour une ancre encore en attente", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ggv-pending-"));
+    const proofPath = join(dir, "proof.json");
+    const proof = JSON.parse(
+      execFileSync("cat", ["test/vectors/proof-v2-anchored.json"], {
+        encoding: "utf8",
+      }),
+    ) as { anchor?: { ots?: string } };
+    if (proof.anchor !== undefined) delete proof.anchor.ots;
+    writeFileSync(proofPath, JSON.stringify(proof));
+    const r = run([proofPath, "--keys", "test/vectors/keys-local.json"]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("authenticity: confirming");
+  });
+
+  it("affiche not_authentic quand une vérification d'authenticité échoue", () => {
+    const r = run([
+      "test/vectors/v4/invalid-member-sha256.json",
+      "--keys",
+      "test/vectors/v4/keys-v4-test.json",
+      "--now",
+      "2026-12-01T10:30:00.000Z",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("authenticity: not_authentic");
+  });
+
+  it("--json contient authentic et execution_window sans changer le code de sortie", () => {
+    const r = run([
+      "test/vectors/v4/valid-approved-2of2.json",
+      "--keys",
+      "test/vectors/v4/keys-v4-test.json",
+      "--now",
+      "2026-12-01T10:30:00.000Z",
+      "--json",
+    ]);
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      authentic: boolean;
+      execution_window: { state: string; closes_at: string };
+    };
+    expect(parsed.authentic).toBe(true);
+    expect(parsed.execution_window).toEqual({
+      state: "open",
+      closes_at: "2026-12-01T11:00:00.000Z",
+    });
   });
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
+import { runReportCli } from "./presencebench/report-cli.js";
 import {
   verifyDocument,
   type DocumentErrorCode,
@@ -224,138 +225,161 @@ function applyStatelessPolicy(
   };
 }
 
-try {
-  const opts = parseArgs(process.argv.slice(2));
-  const document = loadJson(opts.proof);
-  const keys = loadJson(opts.keys);
-  const obj =
-    typeof document === "object" &&
-    document !== null &&
-    !Array.isArray(document)
-      ? (document as Record<string, unknown>)
-      : null;
-  const isV4Input =
-    obj?.v === 4 ||
-    obj?.type === "hcs-witness-bundle" ||
-    obj?.envelope !== undefined;
-  if (opts.envelopeOnly && !isV4Input) {
-    throw new UsageError("--envelope-only is only meaningful for v4 input");
+function authenticityState(
+  report: CliVerificationReport,
+): "authentic" | "confirming" | "not_authentic" {
+  if (!report.authentic) return "not_authentic";
+  if (
+    report.errors.includes("ANCHOR_UNCONFIRMED") ||
+    report.inconclusive.includes("ANCHOR_UNCONFIRMED")
+  ) {
+    return "confirming";
   }
+  return "authentic";
+}
 
-  const verifyOpts: VerifyDocumentOptions = {
-    ...(opts.now === undefined ? {} : { now: opts.now }),
-    ...(opts.expectedKeysetSha256 === undefined
-      ? {}
-      : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
-    ...(opts.envelopeOnly ? { envelopeOnly: true } : {}),
-    ...(opts.requireAnchor ? { requireAnchor: true } : {}),
-    ...(opts.action === undefined
-      ? {}
-      : {
-          binding: {
-            action: opts.action,
-            context: loadJson(opts.context ?? "") as Record<string, unknown>,
-            displayText: opts.display ?? "",
-          },
-        }),
-  };
-  const verificationReport = verifyDocument(document, keys, verifyOpts);
-  const report = applyStatelessPolicy(document, verificationReport, opts);
+if (process.argv.at(2) === "verify-report") {
+  runReportCli(process.argv.slice(3));
+} else
+  try {
+    const opts = parseArgs(process.argv.slice(2));
+    const document = loadJson(opts.proof);
+    const keys = loadJson(opts.keys);
+    const obj =
+      typeof document === "object" &&
+      document !== null &&
+      !Array.isArray(document)
+        ? (document as Record<string, unknown>)
+        : null;
+    const isV4Input =
+      obj?.v === 4 ||
+      obj?.type === "hcs-witness-bundle" ||
+      obj?.envelope !== undefined;
+    if (opts.envelopeOnly && !isV4Input) {
+      throw new UsageError("--envelope-only is only meaningful for v4 input");
+    }
 
-  if (opts.json) {
-    process.stdout.write(`${JSON.stringify(report)}\n`);
-  } else {
-    process.stdout.write(`proof_id: ${report.proof_id ?? "unknown"}\n`);
-    if (report.verdict === "VALID") {
-      process.stdout.write("status: VALID\n");
-    } else if (report.verdict === "INVALID") {
+    const verifyOpts: VerifyDocumentOptions = {
+      ...(opts.now === undefined ? {} : { now: opts.now }),
+      ...(opts.expectedKeysetSha256 === undefined
+        ? {}
+        : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
+      ...(opts.envelopeOnly ? { envelopeOnly: true } : {}),
+      ...(opts.requireAnchor ? { requireAnchor: true } : {}),
+      ...(opts.action === undefined
+        ? {}
+        : {
+            binding: {
+              action: opts.action,
+              context: loadJson(opts.context ?? "") as Record<string, unknown>,
+              displayText: opts.display ?? "",
+            },
+          }),
+    };
+    const verificationReport = verifyDocument(document, keys, verifyOpts);
+    const report = applyStatelessPolicy(document, verificationReport, opts);
+
+    if (opts.json) {
+      process.stdout.write(`${JSON.stringify(report)}\n`);
+    } else {
+      process.stdout.write(`proof_id: ${report.proof_id ?? "unknown"}\n`);
+      if (report.verdict === "VALID") {
+        process.stdout.write("status: VALID\n");
+      } else if (report.verdict === "INVALID") {
+        process.stdout.write(
+          `status: INVALID (${report.errors.join(", ") || "see errors"})\n`,
+        );
+      } else {
+        process.stdout.write(
+          `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})\n`,
+        );
+      }
+      process.stdout.write(`authenticity: ${authenticityState(report)}\n`);
+      const closesAt = report.execution_window.closes_at;
       process.stdout.write(
-        `status: INVALID (${report.errors.join(", ") || "see errors"})\n`,
+        `execution_window: ${report.execution_window.state}${
+          closesAt === null ? "" : ` (closes at ${closesAt})`
+        }\n`,
+      );
+      if (report.errors.length > 0 && report.verdict !== "INVALID") {
+        process.stdout.write(`errors: ${report.errors.join(", ")}\n`);
+      }
+      if (report.reasons.length > 0) {
+        process.stdout.write(`reasons: ${report.reasons.join(", ")}\n`);
+      }
+      if (report.errors.includes("PROOF_EXPIRED")) {
+        process.stdout.write(
+          "note: proof is EXPIRED (signature authenticity intact)\n",
+        );
+      }
+      if (report.input_kind !== "proof") {
+        process.stdout.write(`input: ${report.input_kind}\n`);
+      }
+      if (report.envelope_only) {
+        process.stdout.write("scope: envelope-only - members not verified\n");
+      }
+      if (report.members.checked) {
+        process.stdout.write(
+          `members: checked (${String(report.members.count)})\n`,
+        );
+      }
+
+      // Bloc presence : affiché pour information, JAMAIS utilisé pour la
+      // validité cryptographique.
+      const presence = obj?.presence;
+      if (presence !== undefined && presence !== null) {
+        const p = presence as {
+          challenge?: { kind?: string; completed?: boolean };
+          flags?: string[];
+        };
+        const synced = (p.flags ?? []).includes("synced_passkey");
+        process.stdout.write(
+          `presence: measured, not yet rated (challenge: ${
+            p.challenge?.kind ?? "unknown"
+          }${synced ? ", synced passkey" : ""})\n`,
+        );
+      }
+
+      if (report.anchor.status !== "absent") {
+        process.stdout.write(`anchor: ${report.anchor.status}\n`);
+        process.stdout.write(
+          `anchor: merkle inclusion ${report.anchor.inclusion ? "OK" : "KO"}\n`,
+        );
+        if (report.anchor.ots_matches_root === false) {
+          process.stdout.write("anchor: ots file does NOT attest this root\n");
+        }
+        if (report.anchor.bitcoin_block_height !== null) {
+          process.stdout.write(
+            `anchor: bitcoin block ${String(report.anchor.bitcoin_block_height)} (attested by the .ots file)\n`,
+          );
+        } else if (report.anchor.pending_calendars.length > 0) {
+          process.stdout.write(
+            `anchor: pending (${report.anchor.pending_calendars.join(", ")})\n`,
+          );
+        }
+        process.stdout.write(
+          "note: embedded attestation only; block confirmation is to be done with a node or an explorer\n",
+        );
+      }
+      if (report.binding.status !== "not_checked") {
+        process.stdout.write(
+          report.binding.status === "match"
+            ? "binding: OK\n"
+            : `binding: MISMATCH (${report.binding.errors.join(", ")})\n`,
+        );
+      }
+    }
+    process.exit(exitCode(report.verdict));
+  } catch (error) {
+    const usage = error instanceof UsageError;
+    const detail = error instanceof Error ? error.message : String(error);
+    const message = usage ? detail : "internal error";
+    if (process.argv.includes("--json")) {
+      process.stdout.write(
+        `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
       );
     } else {
-      process.stdout.write(
-        `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})\n`,
-      );
+      process.stdout.write(`${message}\n${usage ? `${USAGE}\n` : ""}`);
     }
-    if (report.errors.length > 0 && report.verdict !== "INVALID") {
-      process.stdout.write(`errors: ${report.errors.join(", ")}\n`);
-    }
-    if (report.reasons.length > 0) {
-      process.stdout.write(`reasons: ${report.reasons.join(", ")}\n`);
-    }
-    if (report.errors.includes("PROOF_EXPIRED")) {
-      process.stdout.write(
-        "note: proof is EXPIRED (signature authenticity intact)\n",
-      );
-    }
-    if (report.input_kind !== "proof") {
-      process.stdout.write(`input: ${report.input_kind}\n`);
-    }
-    if (report.envelope_only) {
-      process.stdout.write("scope: envelope-only — members not verified\n");
-    }
-    if (report.members.checked) {
-      process.stdout.write(
-        `members: checked (${String(report.members.count)})\n`,
-      );
-    }
-
-    // Bloc presence : affiché pour information, JAMAIS utilisé pour la
-    // validité cryptographique.
-    const presence = obj?.presence;
-    if (presence !== undefined && presence !== null) {
-      const p = presence as {
-        challenge?: { kind?: string; completed?: boolean };
-        flags?: string[];
-      };
-      const synced = (p.flags ?? []).includes("synced_passkey");
-      process.stdout.write(
-        `presence: measured, not yet rated (challenge: ${
-          p.challenge?.kind ?? "unknown"
-        }${synced ? ", synced passkey" : ""})\n`,
-      );
-    }
-
-    if (report.anchor.status !== "absent") {
-      process.stdout.write(`anchor: ${report.anchor.status}\n`);
-      process.stdout.write(
-        `anchor: merkle inclusion ${report.anchor.inclusion ? "OK" : "KO"}\n`,
-      );
-      if (report.anchor.ots_matches_root === false) {
-        process.stdout.write("anchor: ots file does NOT attest this root\n");
-      }
-      if (report.anchor.bitcoin_block_height !== null) {
-        process.stdout.write(
-          `anchor: bitcoin block ${String(report.anchor.bitcoin_block_height)} (attested by the .ots file)\n`,
-        );
-      } else if (report.anchor.pending_calendars.length > 0) {
-        process.stdout.write(
-          `anchor: pending (${report.anchor.pending_calendars.join(", ")})\n`,
-        );
-      }
-      process.stdout.write(
-        "note: embedded attestation only; block confirmation is to be done with a node or an explorer\n",
-      );
-    }
-    if (report.binding.status !== "not_checked") {
-      process.stdout.write(
-        report.binding.status === "match"
-          ? "binding: OK\n"
-          : `binding: MISMATCH (${report.binding.errors.join(", ")})\n`,
-      );
-    }
+    process.exit(3);
   }
-  process.exit(exitCode(report.verdict));
-} catch (error) {
-  const usage = error instanceof UsageError;
-  const detail = error instanceof Error ? error.message : String(error);
-  const message = usage ? detail : "internal error";
-  if (process.argv.includes("--json")) {
-    process.stdout.write(
-      `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
-    );
-  } else {
-    process.stdout.write(`${message}\n${usage ? `${USAGE}\n` : ""}`);
-  }
-  process.exit(3);
-}

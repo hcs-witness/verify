@@ -1,6 +1,10 @@
 import { NonJsonValueError } from "./jcs.js";
 import { proofFingerprint } from "./fingerprint.js";
-import { verifyProof, type VerifyOptions } from "./verify.js";
+import {
+  verifyProof,
+  type VerifyErrorCode,
+  type VerifyOptions,
+} from "./verify.js";
 
 export type BundleErrorCode =
   | "MEMBER_COUNT_MISMATCH"
@@ -19,6 +23,10 @@ export type BundleErrorCode =
 export interface BundleVerification {
   readonly valid: boolean;
   readonly errors: readonly BundleErrorCode[];
+}
+
+interface BundleVerificationDetails extends BundleVerification {
+  readonly memberProofErrors: readonly (readonly VerifyErrorCode[])[];
 }
 
 interface Memberish {
@@ -73,13 +81,14 @@ function fingerprintOrNull(member: unknown): string | null {
  * Les ancres ne sont pas exigées des membres ; leur validité éventuelle
  * est contrôlée par verifyDocument. Mêmes règles que la plateforme.
  */
-export function verifyBundleMembers(
+export function verifyBundleMembersDetailed(
   envelope: unknown,
   members: readonly unknown[],
   keyset: unknown,
   opts: VerifyOptions = {},
-): BundleVerification {
+): BundleVerificationDetails {
   const errors: BundleErrorCode[] = [];
+  const memberProofErrors: (readonly VerifyErrorCode[])[] = [];
   const env = recordOrEmpty(envelope) as {
     action?: unknown;
     context_sha256?: unknown;
@@ -124,6 +133,7 @@ export function verifyBundleMembers(
         ? {}
         : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
     });
+    memberProofErrors.push(result.errors);
     if (!result.valid) {
       errors.push("MEMBER_PROOF_INVALID");
     }
@@ -184,5 +194,19 @@ export function verifyBundleMembers(
   ) {
     errors.push("APPROVER_DISTINCTNESS_INCONSISTENT");
   }
-  return { valid: errors.length === 0, errors };
+  return {
+    valid: errors.length === 0,
+    errors,
+    memberProofErrors,
+  };
+}
+
+export function verifyBundleMembers(
+  envelope: unknown,
+  members: readonly unknown[],
+  keyset: unknown,
+  opts: VerifyOptions = {},
+): BundleVerification {
+  const detailed = verifyBundleMembersDetailed(envelope, members, keyset, opts);
+  return { valid: detailed.valid, errors: detailed.errors };
 }

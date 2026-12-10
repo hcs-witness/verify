@@ -1,0 +1,140 @@
+{
+  "format": "report-v1-vectors",
+  "vectors": [
+    {
+      "name": "report-valid-minimal",
+      "file": "report-valid-minimal.json",
+      "sha256": "170ddbf3ee80941740d7bba0d2d2e651ac0f9b4fae8a433539326c167490d258",
+      "expected": "accepted",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-valid-supersedes",
+      "file": "report-valid-supersedes.json",
+      "sha256": "59435f200624d764fe8797a177a3a93de2172be5cbc6e1ae6abb43b1a848dad0",
+      "expected": "accepted",
+      "state": {},
+      "context": {
+        "supersedes_of": "rpt_01JVEC0000000000000000001A"
+      }
+    },
+    {
+      "name": "report-valid-suppressed",
+      "file": "report-valid-suppressed.json",
+      "sha256": "3cb9a9406e9549e5dbac4e4a228d88dd1a2ec783629f5470079220d0ebbc2b75",
+      "expected": "accepted",
+      "state": {},
+      "context": {
+        "note": "classe phone sous strate, other_suppressed"
+      }
+    },
+    {
+      "name": "report-invalid-es256-sig",
+      "file": "report-invalid-es256-sig.json",
+      "sha256": "d4bf61ed2f4091346fdf19894f4271975ca96f3f3a430e3c9b80de2939f40af9",
+      "expected": "ES256_SIG_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-mldsa65-sig",
+      "file": "report-invalid-mldsa65-sig.json",
+      "sha256": "a50edbb3e369f9a6984e4163c672e479186826a36703729a250278e447b02cd5",
+      "expected": "MLDSA_SIG_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-high-s",
+      "file": "report-invalid-high-s.json",
+      "sha256": "1439051bc82fa47263a44667b2f62e68aee70b527598fc5369dcc3ee527f47e0",
+      "expected": "ES256_HIGH_S",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-kid-unknown",
+      "file": "report-invalid-kid-unknown.json",
+      "sha256": "ab063a2d7ad63a8c93d5584edf887c83b72cb7bdc11ea17de34748ab5cdacd7e",
+      "expected": "ES256_KID_UNKNOWN",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-key-not-valid",
+      "file": "report-invalid-key-not-valid.json",
+      "sha256": "170ddbf3ee80941740d7bba0d2d2e651ac0f9b4fae8a433539326c167490d258",
+      "expected": "KEY_NOT_VALID_AT_ISSUANCE",
+      "state": {},
+      "context": {
+        "keyset_file": "keyset-expired.json"
+      }
+    },
+    {
+      "name": "report-invalid-content-modified",
+      "file": "report-invalid-content-modified.json",
+      "sha256": "15f7af25defbf4be90bd05419bf4a6fd1c0a3fb86c2cf7913878cc8065481b04",
+      "expected": "ES256_SIG_INVALID,MLDSA_SIG_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-type",
+      "file": "report-invalid-type.json",
+      "sha256": "5a40dce65b577feb206f999a51868759cd6a199c70897bc135fcd0405e77d012",
+      "expected": "SCHEMA_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-unknown-field",
+      "file": "report-invalid-unknown-field.json",
+      "sha256": "e10c64c5896cd346c496a077abf6cf3e79a641d13665b41f079a14ee1c81b85d",
+      "expected": "SCHEMA_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-sig-incomplete",
+      "file": "report-invalid-sig-incomplete.json",
+      "sha256": "86bcd8e9ff326a8626e35186ab746832b956ffe989e34b34386c555f0118cc57",
+      "expected": "SCHEMA_INVALID",
+      "state": {},
+      "context": {}
+    },
+    {
+      "name": "report-invalid-noncanonical",
+      "file": "report-invalid-noncanonical.json",
+      "sha256": "59cd4d3d21581f9ab4a6e19eabd1f1786021bad455d2e80d5dd2d437982fb7ed",
+      "expected": "ES256_SIG_INVALID,MLDSA_SIG_INVALID",
+      "state": {},
+      "context": {
+        "note": "signatures sur des octets non canoniques"
+      }
+    },
+    {
+      "name": "report-valid-anchored",
+      "file": "report-valid-anchored.json",
+      "sha256": "5d1bbab6b80ed854a17bca90953b3e432836a148eda491e6e15cd7771a339625",
+      "expected": "accepted",
+      "state": {},
+      "context": {
+        "anchor_expected": "accepted",
+        "ots_file": "report-anchored.ots",
+        "ots_note": "preuve .ots de test (TEST ONLY), hauteur fictive"
+      }
+    },
+    {
+      "name": "report-invalid-anchor-root",
+      "file": "report-invalid-anchor-root.json",
+      "sha256": "60f3371717bde0336a04ff95b19ebfe86e619147e519113b16fa5402a0633244",
+      "expected": "accepted",
+      "state": {},
+      "context": {
+        "anchor_expected": "ANCHOR_INVALID",
+        "note": "racine différente de la feuille du document"
+      }
+    }
+  ]
+}

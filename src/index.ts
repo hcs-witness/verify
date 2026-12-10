@@ -106,6 +106,10 @@ export {
   type AnchorStatus,
 } from "./anchor.js";
 export { proofFingerprint } from "./fingerprint.js";
+export {
+  type ExecutionWindowStatus,
+  type VerificationExecutionWindow,
+} from "./authenticity.js";
 export { verifyProofV4, hasProofV4Coherence } from "./verify-v4.js";
 export {
   verifyBundleMembers,
@@ -123,3 +127,23 @@ export {
   type InconclusiveCode,
   type DocumentErrorCode,
 } from "./document.js";
+export {
+  REPORT_TYPE_V1,
+  REPORT_ML_DSA_CONTEXT,
+  presenceBenchReportSchema,
+  presenceBenchKeysetSchema,
+  presenceBenchProductionKeyset,
+  isPresenceBenchReport,
+  isPresenceBenchKeyset,
+  reportSignedPayload,
+} from "./presencebench/report.js";
+export type * from "./presencebench/report-types.js";
+export {
+  verifyReport,
+  type ReportErrorCode,
+  type ReportInconclusiveCode,
+  type ReportVerification,
+  type ReportAnchorVerification,
+  type ReportAnchorStatus,
+  type VerifyReportOptions,
+} from "./presencebench/verify-report.js";
