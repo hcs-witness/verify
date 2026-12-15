@@ -1,4 +1,14 @@
 export { canonicalBytes, NonJsonValueError } from "./jcs.js";
+export {
+  DIFFICULTY_FLOOR_REFERENCE_BITS,
+  DIFFICULTY_FLOOR_DIVISOR,
+  difficultyFloorTarget,
+  parseBitcoinBlockHeader,
+  parseBitcoinBlockHeaderHex,
+  targetFromBits,
+  type BitcoinBlockHeader,
+  type BitcoinBlockHeaderCheck,
+} from "./bitcoin-header.js";
 export { bytesToB64url, b64urlToBytes } from "./base64.js";
 export { checkSchema, type JsonSchema } from "./check.js";
 export {
@@ -126,7 +136,42 @@ export {
   type Verdict,
   type InconclusiveCode,
   type DocumentErrorCode,
+  type KeyOrigin,
 } from "./document.js";
+export {
+  ATTESTATION_FORMAT_V1,
+  SLH_DSA_ALG,
+  SLH_DSA_CONTEXT,
+  SLH_DSA_SIG_BYTES,
+  SLH_DSA_PUB_BYTES,
+  batchAttestationSchema,
+  isBatchAttestation,
+  attestationSignedBytes,
+  checkBatchAttestation,
+  type BatchAttestation,
+  type AttestationCheck,
+  type AttestationVerdict,
+} from "./attestation.js";
+export {
+  ANCHOR_KEYS_FORMAT_V1,
+  anchorKeysetSchema,
+  isAnchorKeyset,
+  anchorKeysetSha256,
+  inSigningPeriod,
+  type AnchorKeyset,
+  type SigningPeriod,
+  type SlhDsaKeysetKey,
+} from "./anchor-keys.js";
+export {
+  verifyBatchSignature,
+  DEFAULT_GRACE_MS,
+  OTS_PAST_TOLERANCE_MS,
+  OTS_FUTURE_TOLERANCE_MS,
+  type BatchSignatureReport,
+  type BatchSignatureStatus,
+  type BatchSignatureOptions,
+  type BatchSignatureErrorCode,
+} from "./batch-signature.js";
 export {
   REPORT_TYPE_V1,
   REPORT_ML_DSA_CONTEXT,

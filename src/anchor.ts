@@ -18,6 +18,13 @@ export interface AnchorResult {
   readonly otsMatchesRoot: boolean | undefined;
   /** Hauteur de bloc attestée par l'attestation Bitcoin du .ots. */
   readonly bitcoinBlockHeight: number | undefined;
+  /**
+   * Message attesté par l'attestation Bitcoin du .ots — le repli final
+   * de ses opérations (txid de la transaction d'engagement, ou racine
+   * Merkle du bloc pour une preuve étendue). undefined hors attestation
+   * Bitcoin confirmée.
+   */
+  readonly bitcoinCommitment: Uint8Array | undefined;
   /** URIs des calendriers en attestation « pending ». */
   readonly pendingCalendars: readonly string[];
   /** Verdict d'ancrage exploitable par verifyDocument. */
@@ -54,6 +61,7 @@ function result(
     inclusion: false,
     otsMatchesRoot: undefined,
     bitcoinBlockHeight: undefined,
+    bitcoinCommitment: undefined,
     pendingCalendars: [],
     ...values,
     status,
@@ -159,6 +167,7 @@ export function verifyAnchor(proof: unknown): AnchorResult {
 
   let otsMatchesRoot: boolean;
   let height: number | undefined;
+  let commitment: Uint8Array | undefined;
   const pending: string[] = [];
   try {
     const bytes = Uint8Array.from(Buffer.from(anchor.ots, "base64"));
@@ -166,9 +175,16 @@ export function verifyAnchor(proof: unknown): AnchorResult {
     otsMatchesRoot = bytesEq(ots.fileDigest, root);
     if (otsMatchesRoot) {
       height = bitcoinBlockHeight(ots.timestamp);
-      for (const { attestation } of allAttestations(ots.timestamp)) {
+      for (const { msg, attestation } of allAttestations(ots.timestamp)) {
         if (attestation.kind === "pending" && attestation.uri !== undefined) {
           pending.push(attestation.uri);
+        }
+        if (
+          attestation.kind === "bitcoin" &&
+          attestation.height === height &&
+          commitment === undefined
+        ) {
+          commitment = msg;
         }
       }
     }
@@ -192,6 +208,7 @@ export function verifyAnchor(proof: unknown): AnchorResult {
     inclusion: true,
     otsMatchesRoot: true,
     bitcoinBlockHeight: height,
+    bitcoinCommitment: commitment,
     pendingCalendars: pending,
   });
 }

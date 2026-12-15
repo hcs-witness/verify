@@ -1,4 +1,13 @@
 import { verifyAnchor, type AnchorStatus } from "./anchor.js";
+import { isAnchorKeyset, anchorKeysetSha256 } from "./anchor-keys.js";
+import { parseBitcoinBlockHeaderHex } from "./bitcoin-header.js";
+import {
+  verifyBatchSignature,
+  type BatchSignatureReport,
+  type BatchSignatureStatus,
+  type BatchSignatureWarningCode,
+} from "./batch-signature.js";
+import { keysetSha256 } from "./keyset.js";
 import {
   executionWindowReport,
   hasAuthenticityError,
@@ -32,7 +41,22 @@ export type DocumentErrorCode =
   | BindingErrorCode
   | "ANCHOR_INVALID"
   | "ANCHOR_REQUIRED"
-  | "ANCHOR_UNCONFIRMED";
+  | "ANCHOR_UNCONFIRMED"
+  | "BATCH_SIG_INVALID"
+  | "BATCH_SIG_REQUIRED"
+  | "BATCH_SIG_KEYS_REQUIRED"
+  | "OTS_INCOHERENT"
+  | "BLOCK_HEADER_REQUIRED"
+  | "BLOCK_HEADER_MISMATCH"
+  | "BLOCK_HEADER_INVALID"
+  | "BLOCK_HEADER_ORIGIN_INSUFFICIENT"
+  | "ANCHOR_KEYS_INVALID"
+  | "ANCHOR_KEYS_PIN_MISMATCH"
+  | "KEY_COMPARISON_MISMATCH"
+  | "KEY_ORIGIN_INSUFFICIENT";
+
+/** Origine déclarée des clés — affichée, jamais devinée (ADR 0078, D6). */
+export type KeyOrigin = "pinned" | "publication" | "export_snapshot";
 
 export interface VerificationAnchorReport {
   readonly status: AnchorStatus;
@@ -62,6 +86,23 @@ export interface VerificationReport {
     readonly status: "not_checked" | "match" | "mismatch";
     readonly errors: readonly BindingErrorCode[];
   };
+  /** Signature de lot SLH-DSA (ADR 0078) — document principal. */
+  readonly batch_signature: {
+    readonly evaluated: boolean;
+    readonly status: BatchSignatureStatus | "not_evaluated";
+    readonly attestation_present: boolean;
+    readonly batch_id: string | null;
+    readonly detail: string | null;
+  };
+  /** Origine déclarée des clés et confrontation des sources (D6). */
+  readonly keys: {
+    readonly proof_keyset_origin: KeyOrigin | "undeclared";
+    readonly anchor_keyset_origin: KeyOrigin | "undeclared" | "absent";
+    readonly block_header_origin: KeyOrigin | "undeclared" | "absent";
+    readonly comparison: "not_compared" | "match" | "mismatch";
+  };
+  /** Avertissements non bloquants — la signature de lot en retard en est. */
+  readonly warnings: readonly BatchSignatureWarningCode[];
 }
 
 export interface VerifyDocumentOptions extends VerifyOptions {
@@ -71,6 +112,36 @@ export interface VerifyDocumentOptions extends VerifyOptions {
   readonly requireAnchor?: boolean;
   /** Liaison attendue avec l'action sur le point d'être exécutée. */
   readonly binding?: BindingCheck;
+  /** Attestations de lot jointes à l'export (ADR 0078). */
+  readonly attestations?: readonly unknown[];
+  /** Document de clés d'ancrage (hcs-witness-anchor-keys/v1). */
+  readonly anchorKeys?: unknown;
+  /** Mode strict : attestation exigée en période de signature, ancrage
+   *  OTS confirmé et cohérent hors période, clés épinglées ou comparées
+   *  (D9.3, D6) — recommandé pour la vérification d'exports d'audit. */
+  readonly strict?: boolean;
+  /** Délai de grâce de la signature de lot — défaut 24 h. */
+  readonly batchSigGraceMs?: number;
+  /** Épinglage du document de clés d'ancrage par son sha256 JCS. */
+  readonly expectedAnchorKeysetSha256?: string;
+  /** Copie indépendante (point de publication) du jeu de clés des
+   *  preuves, confrontée à celle qui sert la vérification. */
+  readonly comparisonKeyset?: unknown;
+  /** Copie indépendante du document de clés d'ancrage, confrontée. */
+  readonly comparisonAnchorKeyset?: unknown;
+  /** Origine déclarée des clés — affichée dans le rapport. */
+  readonly keyOrigin?: KeyOrigin;
+  readonly anchorKeyOrigin?: KeyOrigin;
+  /**
+   * En-tête du bloc Bitcoin d'ancrage (hex, 160 caractères), fourni
+   * par l'appelant — la bibliothèque reste sans réseau. Exigé en mode
+   * strict pour la règle anti-antidatage hors période (D9) : sa racine
+   * Merkle doit être le message attesté du .ots et son nTime la seule
+   * source de temps. Un hex malformé est traité comme une absence.
+   */
+  readonly blockHeader?: string;
+  /** Origine déclarée de l'en-tête — affichée dans le rapport (D9). */
+  readonly blockHeaderOrigin?: KeyOrigin;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -214,6 +285,125 @@ export function verifyDocument(
     }
   }
 
+  // --- ADR 0078 : clés d'ancrage, confrontation des sources, signature de lot.
+  const warnings: BatchSignatureWarningCode[] = [];
+  const strict = opts.strict === true;
+  let anchorKeyset;
+  let anchorKeysetOrigin: VerificationReport["keys"]["anchor_keyset_origin"] =
+    "absent";
+  if (opts.anchorKeys !== undefined) {
+    anchorKeysetOrigin = opts.anchorKeyOrigin ?? "undeclared";
+    if (!isAnchorKeyset(opts.anchorKeys)) {
+      errors.push("ANCHOR_KEYS_INVALID");
+    } else {
+      anchorKeyset = opts.anchorKeys;
+      if (
+        opts.expectedAnchorKeysetSha256 !== undefined &&
+        opts.expectedAnchorKeysetSha256 !== anchorKeysetSha256(anchorKeyset)
+      ) {
+        errors.push("ANCHOR_KEYS_PIN_MISMATCH");
+      }
+    }
+  }
+
+  // Confrontation des copies indépendantes : toute divergence est un
+  // échec, tous modes — une comparaison qui ne compare rien ne protège pas.
+  let comparison: "not_compared" | "match" | "mismatch" = "not_compared";
+  const compared: boolean[] = [];
+  if (opts.comparisonKeyset !== undefined) {
+    compared.push(keysetSha256(opts.comparisonKeyset) === keysetSha256(keyset));
+  }
+  if (opts.comparisonAnchorKeyset !== undefined) {
+    compared.push(
+      anchorKeyset !== undefined &&
+        isAnchorKeyset(opts.comparisonAnchorKeyset) &&
+        anchorKeysetSha256(opts.comparisonAnchorKeyset) ===
+          anchorKeysetSha256(anchorKeyset),
+    );
+  }
+  if (compared.length > 0) {
+    comparison = compared.every(Boolean) ? "match" : "mismatch";
+    if (comparison === "mismatch") {
+      errors.push("KEY_COMPARISON_MISMATCH");
+    }
+  }
+
+  // Mode strict (D6) : les clés doivent être épinglées ou comparées au
+  // point de publication — l'instantané de l'export seul est insuffisant.
+  if (strict) {
+    const proofKeysSufficient =
+      opts.expectedKeysetSha256 !== undefined ||
+      opts.comparisonKeyset !== undefined;
+    if (!proofKeysSufficient) {
+      errors.push("KEY_ORIGIN_INSUFFICIENT");
+    }
+    if (anchorKeyset !== undefined) {
+      const anchorKeysSufficient =
+        opts.expectedAnchorKeysetSha256 !== undefined ||
+        opts.comparisonAnchorKeyset !== undefined;
+      if (!anchorKeysSufficient) {
+        errors.push("KEY_ORIGIN_INSUFFICIENT");
+      }
+    }
+  }
+
+  // Signature de lot : document principal, puis chaque membre vérifié.
+  const parsedHeader =
+    opts.blockHeader === undefined
+      ? undefined
+      : parseBitcoinBlockHeaderHex(opts.blockHeader);
+  const blockHeaderOrigin: VerificationReport["keys"]["block_header_origin"] =
+    parsedHeader === undefined
+      ? "absent"
+      : (opts.blockHeaderOrigin ?? "undeclared");
+  const batchOpts = {
+    strict,
+    ...(opts.now === undefined ? {} : { now: opts.now }),
+    ...(opts.batchSigGraceMs === undefined
+      ? {}
+      : { graceMs: opts.batchSigGraceMs }),
+    ...(parsedHeader === undefined ? {} : { blockHeader: parsedHeader }),
+    ...(opts.blockHeaderOrigin === undefined
+      ? {}
+      : { blockHeaderOrigin: opts.blockHeaderOrigin }),
+  };
+  const attestationList = opts.attestations ?? [];
+  const batchSig =
+    opts.anchorKeys === undefined && !strict
+      ? undefined
+      : verifyBatchSignature(
+          anchorTarget,
+          attestationList,
+          anchorKeyset,
+          batchOpts,
+        );
+  const memberBatchReports: BatchSignatureReport[] = [];
+  if (inputKind === "v4_bundle" && !envelopeOnly) {
+    for (const member of members) {
+      if (opts.anchorKeys === undefined && !strict) {
+        continue;
+      }
+      memberBatchReports.push(
+        verifyBatchSignature(member, attestationList, anchorKeyset, batchOpts),
+      );
+    }
+  }
+  for (const report of [batchSig, ...memberBatchReports]) {
+    if (report === undefined) {
+      continue;
+    }
+    for (const code of report.errors) {
+      if (!errors.includes(code)) {
+        errors.push(code);
+      }
+    }
+    for (const warning of report.warnings) {
+      if (!warnings.includes(warning)) {
+        warnings.push(warning);
+      }
+    }
+  }
+
   const verdict: Verdict =
     errors.length > 0
       ? "INVALID"
@@ -234,6 +424,20 @@ export function verifyDocument(
     members: { checked: membersChecked, count: membersCount },
     anchor: anchor.report,
     binding: bindingReport,
+    batch_signature: {
+      evaluated: batchSig !== undefined,
+      status: batchSig?.status ?? "not_evaluated",
+      attestation_present: batchSig?.attestationPresent ?? false,
+      batch_id: batchSig?.batchId ?? null,
+      detail: batchSig?.detail ?? null,
+    },
+    keys: {
+      proof_keyset_origin: opts.keyOrigin ?? "undeclared",
+      anchor_keyset_origin: anchorKeysetOrigin,
+      block_header_origin: blockHeaderOrigin,
+      comparison,
+    },
+    warnings,
   };
 }
 

@@ -22,7 +22,13 @@ const USAGE =
   "[--now <rfc3339>] [--expected-keyset-sha256 <hex>] " +
   "[--action <text> --context <context.json> --display <text>] " +
   "[--tenant <tenant-id>] [--require-approved] [--max-age <seconds>] " +
-  "[--envelope-only] [--require-anchor] [--json]";
+  "[--envelope-only] [--require-anchor] [--json] " +
+  "[--attestations <attestations.json>] [--anchor-keys <anchor-keys.json>] " +
+  "[--strict] [--grace-hours <n>] [--expected-anchor-keyset-sha256 <hex>] " +
+  "[--compare-keys <keys.json>] [--compare-anchor-keys <anchor-keys.json>] " +
+  "[--key-origin <pinned|publication|export_snapshot>] " +
+  "[--anchor-key-origin <pinned|publication|export_snapshot>] " +
+  "[--block-header <hex|path.json>] [--block-header-origin <pinned|publication|export_snapshot>]";
 
 class UsageError extends Error {}
 
@@ -40,6 +46,31 @@ interface CliArgs {
   envelopeOnly: boolean;
   requireAnchor: boolean;
   json: boolean;
+  attestations?: string;
+  anchorKeys?: string;
+  strict: boolean;
+  graceHours?: number;
+  expectedAnchorKeysetSha256?: string;
+  compareKeys?: string;
+  compareAnchorKeys?: string;
+  keyOrigin?: "pinned" | "publication" | "export_snapshot";
+  anchorKeyOrigin?: "pinned" | "publication" | "export_snapshot";
+  blockHeader?: string;
+  blockHeaderOrigin?: "pinned" | "publication" | "export_snapshot";
+}
+
+function parseOrigin(
+  value: string,
+  flag: string,
+): "pinned" | "publication" | "export_snapshot" {
+  if (
+    value === "pinned" ||
+    value === "publication" ||
+    value === "export_snapshot"
+  ) {
+    return value;
+  }
+  throw new UsageError(`invalid ${flag} value`);
 }
 
 function parseArgs(args: string[]): CliArgs {
@@ -50,6 +81,7 @@ function parseArgs(args: string[]): CliArgs {
     envelopeOnly: false,
     requireAnchor: false,
     json: false,
+    strict: false,
   };
   let proof: string | undefined;
   const next = (i: number, flag: string): string => {
@@ -98,6 +130,43 @@ function parseArgs(args: string[]): CliArgs {
       out.requireAnchor = true;
     } else if (a === "--json") {
       out.json = true;
+    } else if (a === "--attestations") {
+      out.attestations = next(i, a);
+      i += 1;
+    } else if (a === "--anchor-keys") {
+      out.anchorKeys = next(i, a);
+      i += 1;
+    } else if (a === "--strict") {
+      out.strict = true;
+    } else if (a === "--grace-hours") {
+      const raw = next(i, a);
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value <= 0 || value > 24 * 365) {
+        throw new UsageError("invalid --grace-hours value");
+      }
+      out.graceHours = value;
+      i += 1;
+    } else if (a === "--expected-anchor-keyset-sha256") {
+      out.expectedAnchorKeysetSha256 = next(i, a);
+      i += 1;
+    } else if (a === "--compare-keys") {
+      out.compareKeys = next(i, a);
+      i += 1;
+    } else if (a === "--compare-anchor-keys") {
+      out.compareAnchorKeys = next(i, a);
+      i += 1;
+    } else if (a === "--key-origin") {
+      out.keyOrigin = parseOrigin(next(i, a), a);
+      i += 1;
+    } else if (a === "--anchor-key-origin") {
+      out.anchorKeyOrigin = parseOrigin(next(i, a), a);
+      i += 1;
+    } else if (a === "--block-header") {
+      out.blockHeader = next(i, a);
+      i += 1;
+    } else if (a === "--block-header-origin") {
+      out.blockHeaderOrigin = parseOrigin(next(i, a), a);
+      i += 1;
     } else if (a?.startsWith("-")) {
       throw new UsageError(`unknown option: ${a}`);
     } else if (proof === undefined) {
@@ -120,6 +189,43 @@ function parseArgs(args: string[]): CliArgs {
     );
   }
   return out;
+}
+
+function loadBlockHeader(value: string): string {
+  if (/^[0-9a-fA-F]{160}$/.test(value)) {
+    return value;
+  }
+  let raw: string;
+  try {
+    raw = readFileSync(value, "utf8").trim();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`cannot load block header ${value}: ${detail}`);
+  }
+  if (/^[0-9a-fA-F]{160}$/.test(raw)) {
+    return raw;
+  }
+  let loaded: unknown;
+  try {
+    loaded = JSON.parse(raw);
+  } catch {
+    throw new UsageError(
+      "--block-header must be 160 hex chars or a file containing one",
+    );
+  }
+  if (typeof loaded === "string" && /^[0-9a-fA-F]{160}$/.test(loaded)) {
+    return loaded;
+  }
+  if (
+    typeof loaded === "object" &&
+    loaded !== null &&
+    typeof (loaded as { header?: unknown }).header === "string"
+  ) {
+    return (loaded as { header: string }).header;
+  }
+  throw new UsageError(
+    "--block-header must be 160 hex chars or a file containing one",
+  );
 }
 
 function loadJson(path: string): unknown {
@@ -227,7 +333,14 @@ function applyStatelessPolicy(
 
 function authenticityState(
   report: CliVerificationReport,
-): "authentic" | "confirming" | "not_authentic" {
+):
+  | "authentic"
+  | "confirming"
+  | "not_authentic"
+  | "undetermined (unsupported version)" {
+  if (report.errors.includes("UNSUPPORTED_VERSION")) {
+    return "undetermined (unsupported version)";
+  }
   if (!report.authentic) return "not_authentic";
   if (
     report.errors.includes("ANCHOR_UNCONFIRMED") ||
@@ -266,6 +379,35 @@ if (process.argv.at(2) === "verify-report") {
         : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
       ...(opts.envelopeOnly ? { envelopeOnly: true } : {}),
       ...(opts.requireAnchor ? { requireAnchor: true } : {}),
+      ...(opts.attestations === undefined
+        ? {}
+        : { attestations: loadJson(opts.attestations) as readonly unknown[] }),
+      ...(opts.anchorKeys === undefined
+        ? {}
+        : { anchorKeys: loadJson(opts.anchorKeys) }),
+      ...(opts.strict ? { strict: true } : {}),
+      ...(opts.graceHours === undefined
+        ? {}
+        : { batchSigGraceMs: opts.graceHours * 3600 * 1000 }),
+      ...(opts.expectedAnchorKeysetSha256 === undefined
+        ? {}
+        : { expectedAnchorKeysetSha256: opts.expectedAnchorKeysetSha256 }),
+      ...(opts.compareKeys === undefined
+        ? {}
+        : { comparisonKeyset: loadJson(opts.compareKeys) }),
+      ...(opts.compareAnchorKeys === undefined
+        ? {}
+        : { comparisonAnchorKeyset: loadJson(opts.compareAnchorKeys) }),
+      ...(opts.blockHeader === undefined
+        ? {}
+        : { blockHeader: loadBlockHeader(opts.blockHeader) }),
+      ...(opts.blockHeaderOrigin === undefined
+        ? {}
+        : { blockHeaderOrigin: opts.blockHeaderOrigin }),
+      ...(opts.keyOrigin === undefined ? {} : { keyOrigin: opts.keyOrigin }),
+      ...(opts.anchorKeyOrigin === undefined
+        ? {}
+        : { anchorKeyOrigin: opts.anchorKeyOrigin }),
       ...(opts.action === undefined
         ? {}
         : {
@@ -295,6 +437,11 @@ if (process.argv.at(2) === "verify-report") {
         );
       }
       process.stdout.write(`authenticity: ${authenticityState(report)}\n`);
+      if (report.errors.includes("UNSUPPORTED_VERSION")) {
+        process.stdout.write(
+          "note: document version too recent for this verifier - upgrade, never conclude forgery\n",
+        );
+      }
       const closesAt = report.execution_window.closes_at;
       process.stdout.write(
         `execution_window: ${report.execution_window.state}${
@@ -367,6 +514,22 @@ if (process.argv.at(2) === "verify-report") {
             ? "binding: OK\n"
             : `binding: MISMATCH (${report.binding.errors.join(", ")})\n`,
         );
+      }
+      if (report.batch_signature.evaluated) {
+        const bs = report.batch_signature;
+        process.stdout.write(`batch_signature: ${bs.status}\n`);
+        if (bs.batch_id !== null) {
+          process.stdout.write(`batch_signature: batch ${bs.batch_id}\n`);
+        }
+      }
+      process.stdout.write(
+        `keys: proof=${report.keys.proof_keyset_origin} anchor=${report.keys.anchor_keyset_origin} block_header=${report.keys.block_header_origin}\n`,
+      );
+      if (report.keys.comparison !== "not_compared") {
+        process.stdout.write(`keys: comparison ${report.keys.comparison}\n`);
+      }
+      for (const warning of report.warnings) {
+        process.stdout.write(`warning: ${warning}\n`);
       }
     }
     process.exit(exitCode(report.verdict));

@@ -4,6 +4,69 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.3.0] - 2026-12-15
+
+Vérification des attestations de lot SLH-DSA-SHA2-192s (ADR 0078 de la
+plateforme) : troisième signature, fondée uniquement sur le hachage,
+des racines Merkle des lots d'ancrage. Strictement additif — les
+preuves v1 à v4, les verdicts, codes et champs historiques sont
+inchangés ; sans les nouvelles options, le rapport est identique à
+l'existant.
+
+### Ajouté
+
+- Attestation de lot détachée et versionnée
+  `hcs-witness-batch-attestation/v1` : schéma fermé, contenu signé JCS
+  `{format, batch_id, merkle_root, created_at}` (sans `leaf_count`,
+  volume inter-tenants), contexte FIPS 205 `gateguard:anchor:v1`,
+  vérification de la signature SLH-DSA-SHA2-192s, cohérence
+  `batch_id`/racine avec l'ancre de la preuve, inclusion Merkle
+  recalculée. Vecteurs officiels NIST ACVP SLH-DSA sigVer dans les
+  tests.
+- Jeu de clés d'ancrage séparé `hcs-witness-anchor-keys/v1`, publié
+  hors du document de clés de preuves — un ajout à celui-ci casserait
+  les versions figées du vérificateur. Porte les clés publiques et les
+  périodes de signature `{start, end}`.
+- Politique de mode strict : attestation exigée pour toute preuve scellée
+  dans une période de signature et plus vieille que le délai de grâce
+  (24 h par défaut) ; échec `BATCH_SIG_REQUIRED` pour les preuves sans
+  ancre ; règle anti-antidatage `OTS_INCOHERENT` pour les preuves hors
+  période (ancrage OTS confirmé dans un bloc Bitcoin cohérent avec la
+  date signée, tolérances −2 h/+72 h paramétrables — le nTime de
+  l'en-tête de bloc est la seule source de temps ; aucune conversion
+  hauteur → instant, la hauteur lue dans le .ots étant déclarative).
+- Confiance des clés : origine toujours déclarée dans le rapport
+  (épinglées, publication, instantané d'export) ; l'instantané n'est
+  pas une racine de confiance — le mode strict exige des clés épinglées
+  ou comparées à une copie indépendante (`KEY_ORIGIN_INSUFFICIENT`,
+  `KEY_COMPARISON_MISMATCH`, épinglage `ANCHOR_KEYS_PIN_MISMATCH`).
+- En-tête de bloc Bitcoin exigé en mode strict pour la règle
+  anti-antidatage (D9 amendée) : la hauteur lue dans le .ots est
+  déclarative — la racine Merkle de l'en-tête doit être le message
+  attesté du .ots et son nTime est la seule source de temps retenue.
+  Preuve de travail vérifiée (double SHA-256 sous la cible compacte
+  nBits, difficulté plancher documentée — quart de la difficulté du
+  bloc mainnet 912095, cible de référence multipliée par quatre, pour
+  ne pas refuser les en-têtes réels postérieurs à une baisse de
+  difficulté)
+  car un en-tête à racine et heure choisies est falsifiable à coût nul
+  sans elle : `BLOCK_HEADER_INVALID`. Origine indépendante du dossier
+  exigée en strict : `BLOCK_HEADER_ORIGIN_INSUFFICIENT`. Test positif
+  sur le `.ots` réel `gdp2q25-2nd.pdf.ots` et le vrai en-tête du bloc 912095. En-tête absent : échec explicite `BLOCK_HEADER_REQUIRED` en
+  strict, avertissement `BLOCK_HEADER_ABSENT` sinon ; engagement
+  divergent : `BLOCK_HEADER_MISMATCH` ; origine de l'en-tête déclarée
+  au rapport comme pour les clés. CLI : `--block-header`,
+  `--block-header-origin`.
+- Rendu honnêt des versions futures inconnues : `UNSUPPORTED_VERSION`
+  est rendu « version trop récente, mettre à jour le vérificateur » —
+  jamais comme une preuve fabriquée.
+- CLI : `--attestations`, `--anchor-keys`, `--strict`, `--grace-hours`,
+  `--expected-anchor-keyset-sha256`, `--compare-keys`,
+  `--compare-anchor-keys`, `--key-origin`, `--anchor-key-origin`.
+  Rapport : champs additifs `batch_signature`, `keys`, `warnings`.
+  Avertissement `BATCH_SIG_OVERDUE` hors mode strict au-delà du délai
+  de grâce.
+
 ## [2.2.0] - 2026-12-10
 
 Version additive 2.2.0 : authenticité et fenêtre d'exécution (ADR 0073),
