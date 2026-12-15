@@ -537,6 +537,12 @@ function withoutAdditiveFields(report: unknown): unknown {
   const copy = { ...(report as Record<string, unknown>) };
   delete copy.authentic;
   delete copy.execution_window;
+  // ADR 0078 : champs additifs du rapport introduits par la signature
+  // de lot SLH-DSA — le retrait suit la même convention que les champs
+  // additifs précédents.
+  delete copy.batch_signature;
+  delete copy.keys;
+  delete copy.warnings;
   return copy;
 }
 

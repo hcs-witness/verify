@@ -84,6 +84,71 @@ or execution authorization; use `verifyBeforeExecute` for that purpose.
   fingerprints are committed by the signed envelope.
 - `--json`: emit the stable verification report described below.
 
+### Batch attestation (SLH-DSA signature of Merkle roots)
+
+The platform signs the Merkle root of every anchor batch in
+SLH-DSA-SHA2-192s and publishes a detached, versioned attestation
+document (`hcs-witness-batch-attestation/v1`). The proof format itself
+is unchanged: the attestation is a separate artefact that audit exports
+carry alongside the proofs. Verification is offline and self-contained.
+
+- `--attestations <file>`: JSON array of batch attestation documents.
+  Any attestation whose `batch_id` matches the anchor of the document
+  (or of a bundle member) is fully verified: schema, key, inclusion and
+  signature. An invalid attestation makes the document `INVALID` with
+  `BATCH_SIG_INVALID`.
+- `--anchor-keys <file>`: the anchor signing keyset
+  (`hcs-witness-anchor-keys/v1`), published separately from the proof
+  keyset - never inside `/.well-known/hcs-witness-keys.json`, which
+  frozen verifier versions must keep parsing. It carries the public
+  keys and the **signing periods** `{start, end}` during which every
+  created batch is expected to be signed.
+- `--strict`: strict mode, recommended for audit verification. For any
+  proof whose signed timestamp falls inside a signing period and is
+  older than the grace period, the attestation is **required** - its
+  absence is `INVALID` with `BATCH_SIG_REQUIRED`, not a warning. A
+  proof without any anchor fails with `BATCH_SIG_REQUIRED` as well.
+  Outside signing periods, the proof must carry a confirmed OTS anchor
+  in a Bitcoin block whose time is coherent with the signed timestamp
+  (±tolerances), otherwise `INVALID` with `OTS_INCOHERENT`. Strict mode
+  also requires key trust (see below).
+- `--grace-hours <n>`: grace period before absence of an attestation
+  becomes an anomaly (default 24). Within the period the status is
+  informational `pending`; beyond it and outside strict mode the report
+  carries the warning `BATCH_SIG_OVERDUE`.
+- `--expected-anchor-keyset-sha256 <hex>`: pin the anchor keyset, same
+  semantics as `--expected-keyset-sha256`.
+- `--compare-keys <file>` / `--compare-anchor-keys <file>`: an
+  independent copy of each keyset (e.g. fetched from the publication
+  endpoint). Any divergence is `INVALID` with `KEY_COMPARISON_MISMATCH`.
+  The library itself never accesses the network: the caller supplies
+  both copies.
+- `--block-header <hex|file>`: the 80-byte Bitcoin block header of the
+  anchor block, as 160 hex characters or a file containing them (or a
+  JSON object with a `header` field). The height read in the `.ots`
+  file is **declarative**: in strict mode the header is required for
+  the anti-backdating rule - its Merkle root must be the commitment
+  attested by the `.ots` and its `nTime` is the only source of time
+  used; a missing header is an explicit failure
+  (`BLOCK_HEADER_REQUIRED`), a mismatching one is
+  `BLOCK_HEADER_MISMATCH`. Outside strict mode, a confirmed anchor
+  without a header carries the warning `BLOCK_HEADER_ABSENT` - the
+  anchor time is unauthenticated. The header is checked for proof of
+  work (double SHA-256 under the compact nBits target, with a
+  documented difficulty floor) - a header with a freely chosen Merkle
+  root and time cannot pass.
+- `--block-header-origin <pinned|publication|export_snapshot>`: declares
+  where the header came from; the report always states it, like keys.
+- `--key-origin` / `--anchor-key-origin <pinned|publication|export_snapshot>`:
+  declares where the keys came from; the report always states it. In
+  strict mode, keys are required to be pinned or independently compared:
+  an export snapshot alone (which travels with the very documents it
+  authenticates) is `INVALID` with `KEY_ORIGIN_INSUFFICIENT`.
+
+A proof whose batch is not yet signed, or whose batch predates the
+signing periods, remains exactly as valid as before: batch signatures
+are never retroactive.
+
 Exit codes:
 
 | code | meaning                                                                                               |
