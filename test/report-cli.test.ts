@@ -286,6 +286,21 @@ describe("CLI report - vérification nominale", () => {
 });
 
 describe("CLI report - erreurs d'usage", () => {
+  it("--expected-keyset-sha256 exige 64 hexadécimaux minuscules", async () => {
+    for (const value of ["A".repeat(64), "abc123"]) {
+      const r = await runCliInProcess([
+        "verify-report",
+        VALID,
+        "--keys",
+        KEYS,
+        "--expected-keyset-sha256",
+        value,
+      ]);
+      expect(r.code).toBe(3);
+      expect(r.out).toContain("invalid --expected-keyset-sha256 value");
+    }
+  });
+
   it("sans argument : usage, exit 3", async () => {
     const r = await runCliInProcess(["verify-report"]);
     expect(r.code).toBe(3);

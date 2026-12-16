@@ -4,6 +4,7 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 import { b64urlToBytes } from "./base64.js";
 import { parseStrictRfc3339UtcOrNaN } from "./date.js";
+import { pushErrorOnce } from "./error-utils.js";
 import { canonicalBytes } from "./jcs.js";
 import {
   isKeyset,
@@ -95,22 +96,22 @@ export function verifyProof(
   const issuedMs = parseTime(p.issued_at);
   const expiresMs = parseTime(p.expires_at);
   if (Number.isNaN(issuedMs) || Number.isNaN(expiresMs)) {
-    errors.push("SCHEMA_INVALID");
+    pushErrorOnce(errors, "SCHEMA_INVALID");
   } else if (expiresMs <= issuedMs) {
-    errors.push("TIMESTAMPS_INCOHERENT");
+    pushErrorOnce(errors, "TIMESTAMPS_INCOHERENT");
   }
   if (p.signals !== undefined) {
     try {
       if (canonicalBytes(p.signals).length > SIGNALS_MAX_BYTES) {
-        errors.push("SCHEMA_INVALID");
+        pushErrorOnce(errors, "SCHEMA_INVALID");
       }
     } catch {
-      errors.push("SCHEMA_INVALID");
+      pushErrorOnce(errors, "SCHEMA_INVALID");
     }
   }
 
   if (!isKeyset(keyset)) {
-    errors.push("KEYSET_INVALID");
+    pushErrorOnce(errors, "KEYSET_INVALID");
     return { ...done(), proof_id: p.proof_id };
   }
   const ks: Keyset = keyset;
@@ -119,7 +120,7 @@ export function verifyProof(
     opts?.expectedKeysetSha256 !== undefined &&
     opts.expectedKeysetSha256 !== keysetSha256(ks)
   ) {
-    errors.push("KEYSET_PIN_MISMATCH");
+    pushErrorOnce(errors, "KEYSET_PIN_MISMATCH");
   }
 
   const authErrorsStart = errors.length;
@@ -130,35 +131,35 @@ export function verifyProof(
     (k): k is MlDsaKeysetKey =>
       k.alg === "ML-DSA-65" && k.kid === p.sig.mldsa65.kid,
   );
-  if (esKey === undefined) errors.push("ES256_KID_UNKNOWN");
-  if (mlKey === undefined) errors.push("MLDSA_KID_UNKNOWN");
+  if (esKey === undefined) pushErrorOnce(errors, "ES256_KID_UNKNOWN");
+  if (mlKey === undefined) pushErrorOnce(errors, "MLDSA_KID_UNKNOWN");
 
   if (
     !Number.isNaN(issuedMs) &&
     ((esKey !== undefined && !keyCoversIssuance(esKey, issuedMs)) ||
       (mlKey !== undefined && !keyCoversIssuance(mlKey, issuedMs)))
   ) {
-    errors.push("KEY_NOT_VALID_AT_ISSUANCE");
+    pushErrorOnce(errors, "KEY_NOT_VALID_AT_ISSUANCE");
   }
 
   let payload: Uint8Array;
   try {
     payload = signedPayload(p);
   } catch {
-    errors.push("SCHEMA_INVALID");
+    pushErrorOnce(errors, "SCHEMA_INVALID");
     return { ...done(), proof_id: p.proof_id };
   }
 
   if (esKey !== undefined) {
     const sig = b64urlToBytes(p.sig.es256.value);
     if (sig?.length !== ES256_SIG_BYTES) {
-      errors.push("ES256_SIG_INVALID");
+      pushErrorOnce(errors, "ES256_SIG_INVALID");
     } else {
       const s = BigInt(
         `0x${[...sig.subarray(32)].map((b) => b.toString(16).padStart(2, "0")).join("")}`,
       );
       if (s > P256_ORDER / 2n) {
-        errors.push("ES256_HIGH_S");
+        pushErrorOnce(errors, "ES256_HIGH_S");
       } else {
         let ok = false;
         try {
@@ -181,7 +182,7 @@ export function verifyProof(
         } catch {
           ok = false;
         }
-        if (!ok) errors.push("ES256_SIG_INVALID");
+        if (!ok) pushErrorOnce(errors, "ES256_SIG_INVALID");
       }
     }
   }
@@ -190,7 +191,7 @@ export function verifyProof(
     const sig = b64urlToBytes(p.sig.mldsa65.value);
     const pub = b64urlToBytes(mlKey.pub);
     if (sig?.length !== MLDSA_SIG_BYTES) {
-      errors.push("MLDSA_SIG_INVALID");
+      pushErrorOnce(errors, "MLDSA_SIG_INVALID");
     } else {
       let ok = false;
       try {
@@ -203,7 +204,7 @@ export function verifyProof(
       } catch {
         ok = false;
       }
-      if (!ok) errors.push("MLDSA_SIG_INVALID");
+      if (!ok) pushErrorOnce(errors, "MLDSA_SIG_INVALID");
     }
   }
 
@@ -234,7 +235,7 @@ export function verifyProof(
       }
     }
     if (reasons.length > 0) {
-      errors.push("ASSURANCE_INCONSISTENT");
+      pushErrorOnce(errors, "ASSURANCE_INCONSISTENT");
     }
   }
 
@@ -243,7 +244,7 @@ export function verifyProof(
     !Number.isNaN(expiresMs) &&
     opts.now.getTime() > expiresMs
   ) {
-    errors.push("PROOF_EXPIRED");
+    pushErrorOnce(errors, "PROOF_EXPIRED");
   }
 
   return { ...done(), proof_id: p.proof_id };

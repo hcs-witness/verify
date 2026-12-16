@@ -444,7 +444,9 @@ export function allAttestations(stamp: OtsTimestamp): {
     attestation,
   }));
   for (const { stamp: sub } of stamp.ops) {
-    out.push(...allAttestations(sub));
+    for (const item of allAttestations(sub)) {
+      out.push(item);
+    }
   }
   return out;
 }

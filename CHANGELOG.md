@@ -4,6 +4,141 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.4.2] - 2026-12-16
+
+### Security
+
+**Avis de sécurité - les versions 2.4.1 et antérieures peuvent être
+bloquées par un ancrage ou un lot hostile, voire terminer en erreur
+interne, ou laisser passer des incohérences de lot v4 et des formes non
+canoniques.** Les preuves et exports émis par la plateforme HCS Witness
+respectent les formes canoniques et la cohérence lot/membres ; le
+risque concerne les documents, paramètres, attestations ou en-têtes
+modifiés en transit ou d'origine incertaine. Tout verdict `VALID`
+obtenu par une version antérieure sur de tels fichiers doit être
+revérifié avec cette version.
+
+Versions concernées, vérifiées dans l'historique Git et les tags :
+
+- **1.0.0 à 2.4.1** : quand `anchor.leaf_count` était absent, la
+  recherche exhaustive de la taille du lot dépendait de la longueur du
+  chemin lu dans le fichier ; avant 2.0.0 cette longueur n'était pas
+  bornée, puis la borne de profondeur 24 laissait jusqu'à environ 2^24
+  appels à `verifyMerkleInclusion`. `anchor.ots` était décodé par le
+  base64 permissif de Node ; `--now` utilisait `Date.parse`, qui
+  normalise des dates impossibles et accepte des formes hors RFC3339
+  UTC strict.
+- **1.1.0 à 2.4.1** : `--expected-keyset-sha256` n'était pas contraint
+  à 64 hexadécimaux minuscules avant comparaison.
+- **2.0.0 à 2.4.1** : la chaîne des membres v4 ne contrôlait pas
+  l'égalité du tenant membre/enveloppe, ni celle de
+  `member.approval_id` avec `approvals[i].approval_id`, ni la cohérence
+  entre la décision signée de l'enveloppe et les décisions des membres ;
+  `verifyDocument` ne séparait pas clairement les options `now` et
+  `binding` malformées des verdicts de preuve. Les tableaux `members`
+  et `approvals` n'étaient pas bornés avant les vérifications de
+  liaison : un lot hostile déclenchait des empreintes, signatures et
+  lectures d'ancres proportionnelles à sa taille, puis
+  `errors.push(...chain.errors)` pouvait lever une `RangeError` ; les
+  codes d'erreur agrégés pouvaient aussi être dupliqués.
+- **2.2.0 à 2.4.1** : l'option `--expected-keyset-sha256` de
+  `verify-report` acceptait des valeurs qui n'étaient pas 64
+  hexadécimaux minuscules.
+- **2.3.0 à 2.4.1** : `--expected-anchor-keyset-sha256` n'était pas
+  contraint à 64 hexadécimaux minuscules ; le bit de signe compact
+  nBits n'était pas traité comme une cible nulle ; une clé publique
+  SLH-DSA de mauvaise longueur pouvait lever une exception dans
+  `checkBatchAttestation` au lieu de produire un verdict invalide ;
+  `verifyDocument` ne rejetait pas par une `TypeError` claire une option
+  `attestations` qui n'était pas un tableau.
+- **2.4.1** : un membre ou une entrée `approvals` qui n'était pas un
+  objet (`null`, tableau, texte ou nombre) pouvait faire échapper la
+  `TypeError` de `proofFingerprint` à `verifyBundleMembers`, donc une
+  erreur interne au lieu d'un rejet `INVALID`. Ce défaut a été introduit
+  en 2.4.1 avec le rejet typé des entrées non objets de
+  `proofFingerprint`.
+
+Corrections :
+
+- ancien ancrage sans `leaf_count` : la taille représentative de
+  l'arbre RFC 6962 est dérivée directement de `(leaf_index,
+path.length)` selon la forme unique de l'arbre, sans décalage 32
+  bits, puis une seule inclusion Merkle est vérifiée. `z < 0`, une
+  taille dérivée supérieure à `MAX_LEAF_COUNT` ou une incohérence
+  rendent l'ancre invalide. Les tests couvrent tous les arbres de 1 à
+  300 feuilles et tous les index ; un chemin hostile de 24 éléments est
+  refusé en moins d'une seconde ;
+- inventaire des autres boucles contrôlées par le fichier :
+  `splitK`/la récursion Merkle dépendent de `leaf_count` mais restent
+  logarithmiques et bornés par `MAX_LEAF_COUNT` ; la dérivation
+  parcourt les bits de `leaf_index`/`path.length`, tous deux bornés à
+  24 ; le parseur OpenTimestamps suit des fourches et opérations lues
+  dans le fichier mais est borné par 64 Kio, 256 niveaux, 8192
+  nœuds, des varints de 9 octets et des messages de 4096 octets ; les
+  parcours JSON/JCS, membres, clés et attestations sont proportionnels
+  au nombre d'éléments réellement fournis, plafonné côté CLI par la
+  lecture stricte de 16 Mi caractères. Aucune autre boucle n'itère
+  jusqu'à une valeur numérique non bornée lue dans le fichier ;
+- cohérence v4 : `MEMBER_TENANT_MISMATCH` si un tenant membre diffère
+  de l'enveloppe, `MEMBER_APPROVAL_MISMATCH` si l'identifiant
+  d'approbation du membre diffère de l'entrée signée de l'enveloppe,
+  `MEMBER_DECISION_MISMATCH` si une enveloppe approuvée n'a pas que des
+  membres approuvés ou si une enveloppe refusée n'a aucun membre
+  refusé. Un champ enveloppe absent est un échec, jamais un contrôle
+  ignoré. Ces erreurs sont des erreurs d'authenticité. Quatre nouveaux
+  vecteurs invalides, réellement signés par des clés de test, sont
+  ajoutés au manifeste v4 ; les vecteurs valides gardent leur verdict ;
+- `verifyBundleMembers` exige désormais `tenant_id`, `decision` et
+  `approval_id` dans la relation enveloppe/membres, comme documenté
+  dans le README ;
+- membres et entrées non objets : la liaison v4 les traite comme des
+  valeurs invalides (`INVALID` ou les erreurs de chaîne existantes),
+  sans laisser échapper de `TypeError` ;
+- taille des lots : `members` et `approvals` sont bornés à cinq
+  éléments (`MAX_BUNDLE_MEMBERS`). `verifyDocument` refuse un dépassement
+  immédiatement avec `SCHEMA_INVALID` et `MEMBER_COUNT_MISMATCH`, avant
+  toute signature, empreinte de membre, lecture d'ancre ou signature de
+  lot ; `verifyBundleMembers` applique la même borne avant toute
+  vérification de chaîne ;
+- accumulation des erreurs : les derniers `push(...liste)` dont la
+  longueur venait du fichier sont remplacés par des boucles dans
+  `document.ts` et `ots.ts`, et chaque code n'apparaît plus qu'une fois
+  dans les tableaux `errors` des vérifications de preuves, d'enveloppes
+  et de lots ;
+- test permanent de déformation : une graine fixe produit 20 000
+  documents, répartis en huit shards déterministes pour rester
+  parallélisable sous couverture, à partir des vecteurs v1, v2, v3,
+  enveloppes v4 et bundles (1 à 4 remplacements, suppressions,
+  duplications ou déplacements, ajouts et changements de type chacun ;
+  clés déformées environ une
+  fois sur six). Le test exige l'absence d'exception, interdit `VALID`
+  et `INCONCLUSIVE` quand le contenu signé diffère de l'original, et
+  contrôle que chaque document hostile est traité en moins de deux
+  secondes ;
+- `anchor.ots` exige le base64 standard canonique : alphabet exact,
+  longueur multiple de quatre, remplissage terminal seul et bits de fin
+  nuls. Les preuves ancrées des vecteurs existants passent encore ;
+- `--now` utilise le contrôle strict partagé des dates RFC3339 UTC ;
+  `--expected-keyset-sha256` et `--expected-anchor-keyset-sha256`
+  exigent exactement 64 hexadécimaux minuscules, dans le CLI principal
+  et, pour l'option homonyme, dans `verify-report` ;
+- `targetFromBits` traite le bit de signe compact `0x00800000` comme
+  une cible nulle, donc un en-tête impossible à accepter ;
+- `checkBatchAttestation` renvoie le verdict `key_malformed` pour une
+  clé SLH-DSA de mauvaise longueur au lieu de lever une exception ;
+  `verifyBatchSignature` classe ce cas `slh_key_malformed` ;
+  `verifyDocument` lève une `TypeError` claire pour `now` invalide,
+  `attestations` non tableau ou `binding` mal formé.
+
+### Non-régression
+
+Toutes les preuves et tous les vecteurs valides gardent leur verdict.
+L'option `--max-age` est inchangée : elle reste un filtre sans état de
+fraîcheur de niveau supérieur, sans anti-rejeu, comme documenté. Les
+lots v4 dont les membres sont authentiques mais incohérents avec
+l'enveloppe peuvent maintenant recevoir les nouveaux codes précis en
+plus des codes historiques.
+
 ## [2.4.1] - 2026-12-16
 
 ### Security

@@ -54,3 +54,14 @@ export function b64urlToBytes(input: string): Uint8Array | null {
   }
   return Uint8Array.from(bytes);
 }
+
+/**
+ * Base64 standard canonique (alphabet exact, longueur multiple de 4,
+ * remplissage terminal seul, bits de fin nuls). L'aller-retour est le
+ * contrôle canonique : toute forme non canonique ré-encode différemment.
+ */
+export function strictBase64ToBytes(input: string): Uint8Array | null {
+  const bytes = Buffer.from(input, "base64");
+  if (input === "" || bytes.toString("base64") !== input) return null;
+  return Uint8Array.from(bytes);
+}

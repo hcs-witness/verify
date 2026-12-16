@@ -73,6 +73,7 @@ function sha256(data: Uint8Array): Uint8Array {
 
 /** Décode la cible compacte nBits en entier 256 bits. */
 export function targetFromBits(bits: number): bigint {
+  if ((bits & 0x00800000) !== 0) return 0n;
   const exponent = bits >>> 24;
   const mantissa = bits & 0x007fffff;
   if (exponent <= 3) {

@@ -49,6 +49,7 @@ export {
   proofV4Schema,
   unsignedProofV4Schema,
   bundleSchema,
+  MAX_BUNDLE_MEMBERS,
   proofSchemaForVersion,
   unsignedSchemaForVersion,
   isProof,

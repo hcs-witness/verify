@@ -369,6 +369,9 @@ const sigV4Schema: JsonSchema = {
   },
 };
 
+/** Nombre maximal de membres ou d'entrées d'approbation d'un lot v4. */
+export const MAX_BUNDLE_MEMBERS = 5;
+
 const approvalV4Schema: JsonSchema = {
   type: "object",
   required: ["approval_id", "proof_id", "sha256"],
@@ -405,7 +408,11 @@ const unsignedProofV4Properties: Record<string, JsonSchema> = {
       { const: "org_identity", type: "string" },
     ],
   },
-  approvals: { type: "array", items: approvalV4Schema },
+  approvals: {
+    type: "array",
+    items: approvalV4Schema,
+    maxItems: MAX_BUNDLE_MEMBERS,
+  },
   issued_at: rfc3339Utc,
   expires_at: rfc3339Utc,
 };
@@ -456,7 +463,7 @@ export const bundleSchema: JsonSchema = {
     type: { const: "hcs-witness-bundle", type: "string" },
     version: { const: 1, type: "number" },
     envelope: proofV4Schema,
-    members: { type: "array", items: {} },
+    members: { type: "array", items: {}, maxItems: MAX_BUNDLE_MEMBERS },
   },
 };
 

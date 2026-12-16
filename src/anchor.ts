@@ -1,4 +1,5 @@
 import { canonicalBytes, NonJsonValueError } from "./jcs.js";
+import { strictBase64ToBytes } from "./base64.js";
 import { merkleLeafHash, verifyMerkleInclusion } from "./merkle.js";
 import {
   allAttestations,
@@ -51,6 +52,44 @@ function bytesEq(a: Uint8Array, b: Uint8Array): boolean {
 /** Bornes contre les valeurs hostiles non bornées. */
 const MAX_LEAF_COUNT = 2 ** 24;
 const MAX_PATH_DEPTH = 24;
+
+function popcount(value: number): number {
+  let rest = value;
+  let count = 0;
+  while (rest > 0) {
+    count += rest % 2;
+    rest = Math.floor(rest / 2);
+  }
+  return count;
+}
+
+/**
+ * Taille représentative de l'arbre pour un ancien ancrage sans
+ * leaf_count. Les puissances sont calculées par exponentiation — jamais
+ * par décalage 32 bits. La forme retenue consomme le chemin dans le
+ * même ordre que l'arbre réel ; z < 0 ou une taille hors borne est
+ * une ancre invalide.
+ */
+function deriveLeafCount(leafIndex: number, pathLength: number): number | null {
+  const z = pathLength - popcount(leafIndex);
+  if (z < 0) return null;
+  if (z === 0) return leafIndex + 1;
+  let zeroBitsSeen = 0;
+  for (let b = 0; b < MAX_PATH_DEPTH; b += 1) {
+    const bit = Math.floor(leafIndex / 2 ** b) % 2;
+    if (bit === 0) {
+      zeroBitsSeen += 1;
+      if (zeroBitsSeen === z) {
+        const count = (Math.floor(leafIndex / 2 ** b) + 1) * 2 ** b + 1;
+        return count > MAX_LEAF_COUNT ? null : count;
+      }
+    }
+  }
+  /* Défensif, impossible avec les bornes validées : leaf_index tient en
+   * 24 bits et path.length ≤ 24 garantissent assez de zéros dans cette
+   * fenêtre, y compris au-delà du bit de poids fort de leaf_index. */
+  return null;
+}
 
 function result(
   status: AnchorStatus,
@@ -132,28 +171,13 @@ export function verifyAnchor(proof: unknown): AnchorResult {
   const leaf = merkleLeafHash(payload);
 
   /* leaf_count transporté (nouveaux ancrages) : vérification directe.
-   * Absent (anciens ancrages), recherche bornée de la taille du lot. */
-  let inclusion = false;
-  if (anchor.leaf_count !== undefined) {
-    inclusion = verifyMerkleInclusion(
-      leaf,
-      anchor.leaf_index,
-      anchor.leaf_count,
-      path,
-      root,
-    );
-  } else {
-    const maxCount = Math.min(
-      anchor.leaf_index + 2 ** path.length,
-      MAX_LEAF_COUNT,
-    );
-    for (let count = anchor.leaf_index + 1; count <= maxCount; count += 1) {
-      if (verifyMerkleInclusion(leaf, anchor.leaf_index, count, path, root)) {
-        inclusion = true;
-        break;
-      }
-    }
-  }
+   * Absent (anciens ancrages), la forme est dérivée une fois — jamais
+   * de recherche dont la durée dépend du fichier. */
+  const leafCount =
+    anchor.leaf_count ?? deriveLeafCount(anchor.leaf_index, path.length);
+  const inclusion =
+    leafCount !== null &&
+    verifyMerkleInclusion(leaf, anchor.leaf_index, leafCount, path, root);
   if (!inclusion) {
     return invalid;
   }
@@ -169,9 +193,12 @@ export function verifyAnchor(proof: unknown): AnchorResult {
   let height: number | undefined;
   let commitment: Uint8Array | undefined;
   const pending: string[] = [];
+  const otsBytes = strictBase64ToBytes(anchor.ots);
+  if (otsBytes === null) {
+    return result("invalid", { inclusion: true, otsMatchesRoot: false });
+  }
   try {
-    const bytes = Uint8Array.from(Buffer.from(anchor.ots, "base64"));
-    const ots = parseOtsFile(bytes);
+    const ots = parseOtsFile(otsBytes);
     otsMatchesRoot = bytesEq(ots.fileDigest, root);
     if (otsMatchesRoot) {
       height = bitcoinBlockHeight(ots.timestamp);
