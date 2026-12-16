@@ -53,7 +53,8 @@ export type DocumentErrorCode =
   | "ANCHOR_KEYS_INVALID"
   | "ANCHOR_KEYS_PIN_MISMATCH"
   | "KEY_COMPARISON_MISMATCH"
-  | "KEY_ORIGIN_INSUFFICIENT";
+  | "KEY_ORIGIN_INSUFFICIENT"
+  | "DUPLICATE_MEMBER";
 
 /** Origine déclarée des clés — affichée, jamais devinée (ADR 0078, D6). */
 export type KeyOrigin = "pinned" | "publication" | "export_snapshot";

@@ -1,5 +1,13 @@
 import { readFileSync } from "node:fs";
 
+import {
+  DuplicateMemberError,
+  StrictJsonError,
+  parseStrictJson,
+} from "../strict-json.js";
+
+import { escapeDisplay } from "../display.js";
+
 import { presenceBenchProductionKeyset } from "./report.js";
 import {
   verifyReport,
@@ -65,11 +73,39 @@ function parseArgs(args: string[]): ReportCliArgs {
   return out;
 }
 
-function loadJson(path: string): unknown {
+// Lecture stricte ici aussi (RFC 8785 impose I-JSON) : tout nom de
+// membre en double, comparé après décodage des échappements, est
+// collecté — le verdict sera INVALID avec DUPLICATE_MEMBER quelle que
+// soit la suite. Le contenu est alors relu par JSON.parse (dernier
+// gagne, déterministe) uniquement pour produire un rapport riche ; il
+// ne peut plus jamais être VALID.
+function loadJson(path: string, duplicates?: string[]): unknown {
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    raw = readFileSync(path, "utf8");
   } catch (error) {
-    /* c8 ignore next 1 — défensif : fs et JSON.parse ne lèvent que des Error */
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
+  }
+  try {
+    return parseStrictJson(raw);
+  } catch (error) {
+    if (error instanceof DuplicateMemberError) {
+      duplicates?.push(`${path}: ${error.member}`);
+      // Le doublon a été rencontré avant la malformation : la relecture
+      // peut lever à son tour — refus d'usage, jamais d'erreur interne.
+      try {
+        return JSON.parse(raw);
+      } catch (parseError) {
+        const detail =
+          parseError instanceof Error ? parseError.message : String(parseError);
+        throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
+      }
+    }
+    if (error instanceof StrictJsonError) {
+      throw new UsageError(`cannot load JSON file ${path}: ${error.message}`);
+    }
+    /* c8 ignore next 1 — défensif : fs ne lève que des Error */
     const detail = error instanceof Error ? error.message : String(error);
     throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
   }
@@ -101,11 +137,12 @@ function exitCode(verdict: "VALID" | "INVALID" | "INCONCLUSIVE"): number {
 export function runReportCli(args: string[]): void {
   try {
     const cli = parseArgs(args);
-    const report = loadJson(cli.report);
+    const duplicates: string[] = [];
+    const report = loadJson(cli.report, duplicates);
     const keyset =
       cli.keys === undefined
         ? presenceBenchProductionKeyset
-        : loadJson(cli.keys);
+        : loadJson(cli.keys, duplicates);
     const verifyOpts: VerifyReportOptions = {
       ...(cli.ots === undefined ? {} : { ots: loadBytes(cli.ots) }),
       ...(cli.requireConfirmedAnchor ? { requireConfirmedAnchor: true } : {}),
@@ -113,12 +150,24 @@ export function runReportCli(args: string[]): void {
         ? {}
         : { expectedKeysetSha256: cli.expectedKeysetSha256 }),
     };
-    const result: ReportVerification = verifyReport(report, keyset, verifyOpts);
+    let result: ReportVerification = verifyReport(report, keyset, verifyOpts);
+    if (duplicates.length > 0) {
+      result = {
+        ...result,
+        verdict: "INVALID",
+        errors: [
+          "DUPLICATE_MEMBER",
+          ...result.errors.filter((e) => e !== "DUPLICATE_MEMBER"),
+        ],
+      };
+    }
 
     if (cli.json) {
       process.stdout.write(`${JSON.stringify(result)}\n`);
     } else {
-      process.stdout.write(`report_id: ${result.report_id ?? "unknown"}\n`);
+      process.stdout.write(
+        `report_id: ${escapeDisplay(result.report_id ?? "unknown")}\n`,
+      );
       if (result.verdict === "VALID") {
         process.stdout.write("status: VALID\n");
       } else if (result.verdict === "INVALID") {
@@ -153,7 +202,7 @@ export function runReportCli(args: string[]): void {
           );
         } else if (result.anchor.pending_calendars.length > 0) {
           process.stdout.write(
-            `anchor: pending (${result.anchor.pending_calendars.join(", ")})\n`,
+            `anchor: pending (${result.anchor.pending_calendars.map(escapeDisplay).join(", ")})\n`,
           );
         }
         process.stdout.write(
@@ -172,7 +221,9 @@ export function runReportCli(args: string[]): void {
         `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
       );
     } else {
-      process.stdout.write(`${message}\n${usage ? `${REPORT_USAGE}\n` : ""}`);
+      process.stdout.write(
+        `${escapeDisplay(message)}\n${usage ? `${REPORT_USAGE}\n` : ""}`,
+      );
     }
     process.exit(3);
   }

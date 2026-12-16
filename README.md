@@ -161,6 +161,8 @@ Exit codes:
 ```console
 $ hcs-witness-verify proofs/ggp_01JZ….json --keys keys.json
 proof_id: ggp_01JZFXANCH0REDPR00FV2TEST9
+decision: approved
+action: armoury.firearm.release
 status: VALID
 authenticity: authentic
 execution_window: closed (closes at 2026-01-15T10:05:00Z)
@@ -180,6 +182,10 @@ The high-level verdict has three values:
   precise machine-readable code is in `errors` - for example
   `ES256_SIG_INVALID`, `MEMBER_SHA256_MISMATCH`,
   `MEMBER_DUPLICATE_APPROVER`, `ANCHOR_INVALID` or `ACTION_MISMATCH`.
+  `DUPLICATE_MEMBER` means an input JSON object carried the same member
+  name twice (compared after escape decoding): RFC 8785 requires I-JSON
+  (RFC 7493), hence unique names, and an ambiguous document can never
+  be `VALID`.
 - `INCONCLUSIVE`: no falsehood was found, but verification could not
   complete. Examples: a v4 envelope without members (`MEMBERS_REQUIRED`),
   deliberate envelope-only verification (`MEMBERS_NOT_VERIFIED`), or a
@@ -551,6 +557,56 @@ if (report.verdict === "VALID") {
   // All requested offline checks passed.
 }
 ```
+
+### Strict JSON reading - the caller's responsibility
+
+The library functions (`verifyDocument`, `verifyProof`, …) receive an
+**already parsed object**. They cannot detect duplicate member names:
+`JSON.parse` silently keeps the last occurrence, so a document carrying
+the same name twice is ambiguous before verification even starts. RFC
+8785 requires I-JSON (RFC 7493) - member names MUST be unique. The
+caller is responsible for reading input files with `parseStrictJson`
+instead of `JSON.parse`:
+
+```ts
+import { parseStrictJson } from "@hcs-witness/verify";
+import { readFileSync } from "node:fs";
+
+const document = parseStrictJson(readFileSync("proof.json", "utf8"));
+const report = verifyDocument(document, keyset, { now: new Date() });
+```
+
+`parseStrictJson` accepts exactly the JSON grammar `JSON.parse` accepts
+and returns the same value, with three rejections added:
+
+- any duplicate member name in the same object, compared **after**
+  escape decoding (`"dec\u0069sion"` collides with `"decision"`),
+  throws `DuplicateMemberError`;
+- nesting deeper than `STRICT_JSON_MAX_DEPTH` (128) throws
+  `StrictJsonError` with code `TOO_DEEP`;
+- input larger than `STRICT_JSON_MAX_INPUT_CHARS` (16 Mi characters)
+  throws `StrictJsonError` with code `TOO_LARGE`.
+
+`"__proto__"` is built as an own property, never written to the
+prototype. The CLI already applies this strict reading to every file
+it loads - proof or bundle, keys, anchor keys, attestations, context,
+block header, comparison keysets and PresenceBench reports - and any
+duplicate makes the verdict `INVALID` with `DUPLICATE_MEMBER`, whatever
+the surviving content would have verified as.
+
+Two further input-integrity rules, enforced in every keyset format
+(proof keys, anchor keys, PresenceBench report keys):
+
+- a keyset carrying two entries with the same `kid` is `KEYSET_INVALID`
+  (or `ANCHOR_KEYS_INVALID` for anchor keys) - first-match lookup would
+  otherwise hide every later entry, including a `retired` one;
+- every value displayed in the text output passes through
+  `escapeDisplay` (exported), which escapes the Unicode categories Cc,
+  Cf, Zl, Zp and Cs - terminal escape sequences, bidi overrides,
+  zero-width characters and lone surrogates can never reach the
+  terminal. When the displayed authenticity is not `authentic`, the
+  `decision:` and `action:` lines carry the mention
+  `(not authenticated)`.
 
 Lower-level exports remain available:
 

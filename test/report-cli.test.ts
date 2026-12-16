@@ -395,3 +395,59 @@ describe("CLI report - erreur interne non convertie", () => {
     expect(r.out).not.toContain("Usage:");
   });
 });
+
+describe("CLI report - membres en double (RFC 8785 impose I-JSON)", () => {
+  it("doublon dans le rapport : INVALID avec DUPLICATE_MEMBER, jamais VALID", async () => {
+    // Un faux report_id placé avant le vrai est invisible pour
+    // JSON.parse — le document ambigu ne peut pas être VALID.
+    const raw = readFileSync(VALID, "utf8");
+    const forged = raw.replace(
+      '"report_id":',
+      '"report_id": "rpt_FAUXFAUXFAUXFAUXFAUXFAUXFA", "report_id":',
+    );
+    expect(forged).not.toBe(raw);
+    const dir = mkdtempSync(join(tmpdir(), "ggv-report-dup-"));
+    const path = join(dir, "report.json");
+    writeFileSync(path, forged);
+    const r = await runCliInProcess(["verify-report", path, "--keys", KEYS]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("INVALID");
+    expect(r.out).toContain("DUPLICATE_MEMBER");
+    expect(r.out).not.toContain("status: VALID");
+  });
+
+  it("doublon dans le jeu de clés : INVALID avec DUPLICATE_MEMBER", async () => {
+    const raw = readFileSync(KEYS, "utf8");
+    // KEYS est sérialisé en JSON compact par JSON.stringify.
+    const dup = raw.replace(/"kty":"EC",/, '"kty":"OKP","kty":"EC",');
+    expect(dup).not.toBe(raw);
+    const dir = mkdtempSync(join(tmpdir(), "ggv-report-dupkeys-"));
+    const path = join(dir, "keys.json");
+    writeFileSync(path, dup);
+    const r = await runCliInProcess(["verify-report", VALID, "--keys", path]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("DUPLICATE_MEMBER");
+  });
+
+  it("sortie JSON : DUPLICATE_MEMBER en tête des erreurs", async () => {
+    const raw = readFileSync(VALID, "utf8");
+    const forged = raw.replace(
+      '"report_id":',
+      '"report_id": "rpt_FAUXFAUXFAUXFAUXFAUXFAUXFA", "report_id":',
+    );
+    const dir = mkdtempSync(join(tmpdir(), "ggv-report-dupjson-"));
+    const path = join(dir, "report.json");
+    writeFileSync(path, forged);
+    const r = await runCliInProcess([
+      "verify-report",
+      path,
+      "--keys",
+      KEYS,
+      "--json",
+    ]);
+    expect(r.code).toBe(1);
+    const parsed = JSON.parse(r.out) as { verdict: string; errors: string[] };
+    expect(parsed.verdict).toBe("INVALID");
+    expect(parsed.errors[0]).toBe("DUPLICATE_MEMBER");
+  });
+});

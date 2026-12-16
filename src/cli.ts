@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
+import { escapeDisplay } from "./display.js";
+import {
+  DuplicateMemberError,
+  parseStrictJson,
+  StrictJsonError,
+} from "./strict-json.js";
+
 import { runReportCli } from "./presencebench/report-cli.js";
 import {
   verifyDocument,
@@ -191,7 +198,7 @@ function parseArgs(args: string[]): CliArgs {
   return out;
 }
 
-function loadBlockHeader(value: string): string {
+function loadBlockHeader(value: string, integrity?: InputIntegrity): string {
   if (/^[0-9a-fA-F]{160}$/.test(value)) {
     return value;
   }
@@ -207,11 +214,22 @@ function loadBlockHeader(value: string): string {
   }
   let loaded: unknown;
   try {
-    loaded = JSON.parse(raw);
-  } catch {
-    throw new UsageError(
-      "--block-header must be 160 hex chars or a file containing one",
-    );
+    loaded = parseStrictJson(raw);
+  } catch (error) {
+    if (error instanceof DuplicateMemberError) {
+      integrity?.duplicates.push(`block header: ${error.member}`);
+      try {
+        loaded = JSON.parse(raw);
+      } catch {
+        throw new UsageError(
+          "--block-header must be 160 hex chars or a file containing one",
+        );
+      }
+    } else {
+      throw new UsageError(
+        "--block-header must be 160 hex chars or a file containing one",
+      );
+    }
   }
   if (typeof loaded === "string" && /^[0-9a-fA-F]{160}$/.test(loaded)) {
     return loaded;
@@ -228,10 +246,44 @@ function loadBlockHeader(value: string): string {
   );
 }
 
-function loadJson(path: string): unknown {
+interface InputIntegrity {
+  readonly duplicates: string[];
+}
+
+/**
+ * Lecture stricte (RFC 8785 impose I-JSON) : tout nom de membre en
+ * double, comparé après décodage des échappements, est collecté — le
+ * verdict sera INVALID avec DUPLICATE_MEMBER quelle que soit la suite.
+ * Le contenu est alors relu par JSON.parse (dernier gagne,
+ * déterministe) uniquement pour produire un rapport riche ; il ne peut
+ * plus jamais être VALID.
+ */
+function loadJson(path: string, integrity?: InputIntegrity): unknown {
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    raw = readFileSync(path, "utf8");
   } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
+  }
+  try {
+    return parseStrictJson(raw);
+  } catch (error) {
+    if (error instanceof DuplicateMemberError) {
+      integrity?.duplicates.push(`${path}: ${error.member}`);
+      // Le doublon a été rencontré avant la malformation : la relecture
+      // peut lever à son tour — refus d'usage, jamais d'erreur interne.
+      try {
+        return JSON.parse(raw);
+      } catch (parseError) {
+        const detail =
+          parseError instanceof Error ? parseError.message : String(parseError);
+        throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
+      }
+    }
+    if (error instanceof StrictJsonError) {
+      throw new UsageError(`cannot load JSON file ${path}: ${error.message}`);
+    }
     const detail = error instanceof Error ? error.message : String(error);
     throw new UsageError(`cannot load JSON file ${path}: ${detail}`);
   }
@@ -262,7 +314,7 @@ interface PolicyTarget {
 
 function policyTarget(
   document: unknown,
-  report: VerificationReport,
+  report: Pick<VerificationReport, "input_kind">,
 ): PolicyTarget | null {
   if (report.input_kind === "proof" && isProof(document)) {
     return { topLevel: document, members: [] };
@@ -356,8 +408,9 @@ if (process.argv.at(2) === "verify-report") {
 } else
   try {
     const opts = parseArgs(process.argv.slice(2));
-    const document = loadJson(opts.proof);
-    const keys = loadJson(opts.keys);
+    const integrity: InputIntegrity = { duplicates: [] };
+    const document = loadJson(opts.proof, integrity);
+    const keys = loadJson(opts.keys, integrity);
     const obj =
       typeof document === "object" &&
       document !== null &&
@@ -381,10 +434,15 @@ if (process.argv.at(2) === "verify-report") {
       ...(opts.requireAnchor ? { requireAnchor: true } : {}),
       ...(opts.attestations === undefined
         ? {}
-        : { attestations: loadJson(opts.attestations) as readonly unknown[] }),
+        : {
+            attestations: loadJson(
+              opts.attestations,
+              integrity,
+            ) as readonly unknown[],
+          }),
       ...(opts.anchorKeys === undefined
         ? {}
-        : { anchorKeys: loadJson(opts.anchorKeys) }),
+        : { anchorKeys: loadJson(opts.anchorKeys, integrity) }),
       ...(opts.strict ? { strict: true } : {}),
       ...(opts.graceHours === undefined
         ? {}
@@ -394,13 +452,15 @@ if (process.argv.at(2) === "verify-report") {
         : { expectedAnchorKeysetSha256: opts.expectedAnchorKeysetSha256 }),
       ...(opts.compareKeys === undefined
         ? {}
-        : { comparisonKeyset: loadJson(opts.compareKeys) }),
+        : { comparisonKeyset: loadJson(opts.compareKeys, integrity) }),
       ...(opts.compareAnchorKeys === undefined
         ? {}
-        : { comparisonAnchorKeyset: loadJson(opts.compareAnchorKeys) }),
+        : {
+            comparisonAnchorKeyset: loadJson(opts.compareAnchorKeys, integrity),
+          }),
       ...(opts.blockHeader === undefined
         ? {}
-        : { blockHeader: loadBlockHeader(opts.blockHeader) }),
+        : { blockHeader: loadBlockHeader(opts.blockHeader, integrity) }),
       ...(opts.blockHeaderOrigin === undefined
         ? {}
         : { blockHeaderOrigin: opts.blockHeaderOrigin }),
@@ -413,18 +473,51 @@ if (process.argv.at(2) === "verify-report") {
         : {
             binding: {
               action: opts.action,
-              context: loadJson(opts.context ?? "") as Record<string, unknown>,
+              context: loadJson(opts.context ?? "", integrity) as Record<
+                string,
+                unknown
+              >,
               displayText: opts.display ?? "",
             },
           }),
     };
     const verificationReport = verifyDocument(document, keys, verifyOpts);
-    const report = applyStatelessPolicy(document, verificationReport, opts);
+    let report = applyStatelessPolicy(document, verificationReport, opts);
+    if (integrity.duplicates.length > 0) {
+      report = {
+        ...report,
+        verdict: "INVALID",
+        errors: [
+          "DUPLICATE_MEMBER",
+          ...report.errors.filter((e) => e !== "DUPLICATE_MEMBER"),
+        ],
+      };
+    }
 
     if (opts.json) {
       process.stdout.write(`${JSON.stringify(report)}\n`);
     } else {
-      process.stdout.write(`proof_id: ${report.proof_id ?? "unknown"}\n`);
+      process.stdout.write(
+        `proof_id: ${escapeDisplay(report.proof_id ?? "unknown")}\n`,
+      );
+      const decisionTarget = policyTarget(document, report);
+      // La mention « (not authenticated) » suit les valeurs dès que
+      // l'authenticité affichée n'est pas « authentic » — le lecteur ne
+      // doit jamais croire vérifié ce qui ne l'est pas.
+      const authMention =
+        authenticityState(report) === "authentic" ? "" : " (not authenticated)";
+      if (decisionTarget !== null) {
+        if (typeof decisionTarget.topLevel.decision === "string") {
+          process.stdout.write(
+            `decision: ${escapeDisplay(decisionTarget.topLevel.decision)}${authMention}\n`,
+          );
+        }
+        if (typeof decisionTarget.topLevel.action === "string") {
+          process.stdout.write(
+            `action: ${escapeDisplay(decisionTarget.topLevel.action)}${authMention}\n`,
+          );
+        }
+      }
       if (report.verdict === "VALID") {
         process.stdout.write("status: VALID\n");
       } else if (report.verdict === "INVALID") {
@@ -481,9 +574,9 @@ if (process.argv.at(2) === "verify-report") {
         };
         const synced = (p.flags ?? []).includes("synced_passkey");
         process.stdout.write(
-          `presence: measured, not yet rated (challenge: ${
-            p.challenge?.kind ?? "unknown"
-          }${synced ? ", synced passkey" : ""})\n`,
+          `presence: measured, not yet rated (challenge: ${escapeDisplay(
+            p.challenge?.kind ?? "unknown",
+          )}${synced ? ", synced passkey" : ""})\n`,
         );
       }
 
@@ -501,7 +594,7 @@ if (process.argv.at(2) === "verify-report") {
           );
         } else if (report.anchor.pending_calendars.length > 0) {
           process.stdout.write(
-            `anchor: pending (${report.anchor.pending_calendars.join(", ")})\n`,
+            `anchor: pending (${report.anchor.pending_calendars.map(escapeDisplay).join(", ")})\n`,
           );
         }
         process.stdout.write(
@@ -519,7 +612,9 @@ if (process.argv.at(2) === "verify-report") {
         const bs = report.batch_signature;
         process.stdout.write(`batch_signature: ${bs.status}\n`);
         if (bs.batch_id !== null) {
-          process.stdout.write(`batch_signature: batch ${bs.batch_id}\n`);
+          process.stdout.write(
+            `batch_signature: batch ${escapeDisplay(bs.batch_id)}\n`,
+          );
         }
       }
       process.stdout.write(
@@ -529,7 +624,7 @@ if (process.argv.at(2) === "verify-report") {
         process.stdout.write(`keys: comparison ${report.keys.comparison}\n`);
       }
       for (const warning of report.warnings) {
-        process.stdout.write(`warning: ${warning}\n`);
+        process.stdout.write(`warning: ${escapeDisplay(warning)}\n`);
       }
     }
     process.exit(exitCode(report.verdict));
@@ -542,7 +637,9 @@ if (process.argv.at(2) === "verify-report") {
         `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
       );
     } else {
-      process.stdout.write(`${message}\n${usage ? `${USAGE}\n` : ""}`);
+      process.stdout.write(
+        `${escapeDisplay(message)}\n${usage ? `${USAGE}\n` : ""}`,
+      );
     }
     process.exit(3);
   }
