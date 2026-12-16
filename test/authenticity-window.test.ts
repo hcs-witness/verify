@@ -546,13 +546,48 @@ function withoutAdditiveFields(report: unknown): unknown {
   return copy;
 }
 
+/* 2.4.2 ajoute des erreurs d'authenticité de liaison v4. Elles sont
+ * volontaires et précises ; la comparaison à la baseline 2.1.0 les retire
+ * uniquement pour les vecteurs historiques qui les déclenchent réellement,
+ * après avoir vérifié leur présence. */
+const SECURITY_242_ADDED_ERRORS: Record<string, readonly string[]> = {
+  "v4-invalid-member-order": ["MEMBER_APPROVAL_MISMATCH"],
+  "v4-invalid-envelope-altered": ["MEMBER_TENANT_MISMATCH"],
+};
+
+function withoutSecurity242AddedErrors(name: string, report: unknown): unknown {
+  const copy = report as Record<string, unknown>;
+  const added = SECURITY_242_ADDED_ERRORS[name] ?? [];
+  if (added.length === 0) return copy;
+  for (const code of added) {
+    expect((copy.errors as string[]).includes(code)).toBe(true);
+  }
+  return {
+    ...copy,
+    errors: (copy.errors as string[]).filter((code) => !added.includes(code)),
+  };
+}
+
+/* Le complément 2.4.2 impose l'unicité de chaque code dans errors. La
+ * comparaison historique déduplique donc des deux côtés : elle continue de
+ * vérifier la présence et l'ordre des premières occurrences, sans réintroduire
+ * l'ancien défaut de duplication. */
+function dedupedErrors(report: unknown): unknown {
+  const copy = report as Record<string, unknown>;
+  return { ...copy, errors: [...new Set(copy.errors as string[])] };
+}
+
 describe("non-régression 2.1.0 - champs historiques inchangés", () => {
   it.each(Object.keys(baseline.cases))("%s", (name) => {
     const current = legacyCompatibilityReport(name) as VerificationReport;
     expect(current.authentic).toBeDefined();
     expect(current.execution_window).toBeDefined();
-    expect(withoutAdditiveFields(current)).toEqual(
-      baseline.cases[name]?.report,
+    const historical = withoutSecurity242AddedErrors(
+      name,
+      withoutAdditiveFields(current),
+    );
+    expect(dedupedErrors(historical)).toEqual(
+      dedupedErrors(baseline.cases[name]?.report),
     );
   });
 });

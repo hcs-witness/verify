@@ -2,7 +2,7 @@
  * Évaluateur JSON Schema minimal : couvre exactement les constructions
  * des schémas exportés (type, const, anyOf, properties, required,
  * additionalProperties, patternProperties, items, pattern, minLength,
- * minimum, maximum, uniqueItems, minItems). Ce n'est PAS un moteur JSON Schema général — les schémas
+ * minimum, maximum, uniqueItems, minItems, maxItems). Ce n'est PAS un moteur JSON Schema général — les schémas
  * sont fixes et internes au format de preuve HCS Witness et au contrat
  * presencebench:report:v1 versé dans ce dépôt.
  */
@@ -21,6 +21,7 @@ export interface JsonSchema {
   /** Unicité des items — couvre les items primitifs (chaînes). */
   readonly uniqueItems?: boolean;
   readonly minItems?: number;
+  readonly maxItems?: number;
   readonly pattern?: string;
   readonly minLength?: number;
   readonly minimum?: number;
@@ -93,6 +94,12 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
     }
   }
   if (Array.isArray(value)) {
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      return false;
+    }
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      return false;
+    }
     const items = schema.items;
     if (
       items !== undefined &&
@@ -101,9 +108,6 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
       return false;
     }
     if (schema.uniqueItems === true && new Set(value).size !== value.length) {
-      return false;
-    }
-    if (schema.minItems !== undefined && value.length < schema.minItems) {
       return false;
     }
   }

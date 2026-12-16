@@ -1,6 +1,7 @@
 import {
   checkBatchAttestation,
   isBatchAttestation,
+  SLH_DSA_PUB_BYTES,
   type BatchAttestation,
 } from "./attestation.js";
 import { inSigningPeriod, type AnchorKeyset } from "./anchor-keys.js";
@@ -302,7 +303,7 @@ function evaluateAttestation(
     }
   }
   const pubBytes = b64urlToBytes(key.pub);
-  if (pubBytes === null) {
+  if (pubBytes === null || pubBytes.length !== SLH_DSA_PUB_BYTES) {
     return invalid("slh_key_malformed");
   }
   const check = checkBatchAttestation(a, pubBytes);

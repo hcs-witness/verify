@@ -93,7 +93,8 @@ export type AttestationVerdict =
   | "schema_invalid"
   | "unsupported_format"
   | "sig_malformed"
-  | "sig_invalid";
+  | "sig_invalid"
+  | "key_malformed";
 
 export interface AttestationCheck {
   readonly verdict: AttestationVerdict;
@@ -125,7 +126,7 @@ export function checkBatchAttestation(
     return { verdict: "schema_invalid", schemaValid: false };
   }
   if (publicKey.length !== SLH_DSA_PUB_BYTES) {
-    throw new Error("slh-dsa public key must be 48 bytes");
+    return { verdict: "key_malformed", schemaValid: true };
   }
   const sigBytes = b64urlToBytes(attestation.sig.value);
   if (sigBytes === null || sigBytes.length !== SLH_DSA_SIG_BYTES) {

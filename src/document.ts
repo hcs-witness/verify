@@ -20,7 +20,8 @@ import {
 } from "./binding.js";
 import { verifyBundleMembersDetailed, type BundleErrorCode } from "./bundle.js";
 import { checkSchema } from "./check.js";
-import { bundleSchema } from "./schema.js";
+import { pushErrorOnce, pushErrorsOnce } from "./error-utils.js";
+import { bundleSchema, MAX_BUNDLE_MEMBERS } from "./schema.js";
 import { verifyProofV4 } from "./verify-v4.js";
 import {
   verifyProof,
@@ -149,6 +150,44 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isSha256Reference(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length === 1 && typeof value.sha256 === "string";
+}
+
+function assertVerifyDocumentOptions(opts: VerifyDocumentOptions): void {
+  if (
+    opts.now !== undefined &&
+    (!(opts.now instanceof Date) || Number.isNaN(opts.now.getTime()))
+  ) {
+    throw new TypeError("verifyDocument: now must be a valid Date");
+  }
+  if (opts.attestations !== undefined && !Array.isArray(opts.attestations)) {
+    throw new TypeError("verifyDocument: attestations must be an array");
+  }
+  if (opts.binding !== undefined) {
+    const binding = opts.binding as unknown;
+    if (!isObject(binding)) {
+      throw new TypeError("verifyDocument: binding must be an object");
+    }
+    if (typeof binding.action !== "string") {
+      throw new TypeError("verifyDocument: binding.action must be a string");
+    }
+    if (!isObject(binding.context)) {
+      throw new TypeError("verifyDocument: binding.context must be an object");
+    }
+    if (
+      typeof binding.displayText !== "string" &&
+      !isSha256Reference(binding.displayText)
+    ) {
+      throw new TypeError(
+        "verifyDocument: binding.displayText must be a string or a sha256 reference",
+      );
+    }
+  }
+}
+
 function anchorReport(proof: unknown) {
   const anchor = verifyAnchor(proof);
   return {
@@ -174,6 +213,7 @@ export function verifyDocument(
   keyset: unknown,
   opts: VerifyDocumentOptions = {},
 ): VerificationReport {
+  assertVerifyDocumentOptions(opts);
   const errors: DocumentErrorCode[] = [];
   const inconclusive: InconclusiveCode[] = [];
   const envelopeOnly = opts.envelopeOnly === true;
@@ -191,18 +231,77 @@ export function verifyDocument(
 
   let envelope = document;
   let members: readonly unknown[] = [];
+  let bundleSizeExceeded = false;
   if (inputKind === "v4_bundle") {
     envelope = obj?.envelope;
     members = Array.isArray(obj?.members) ? obj.members : [];
+    const envelopeForSize = isObject(envelope) ? envelope : null;
+    const rawApprovals: unknown = envelopeForSize?.approvals;
+    const approvalsCount = Array.isArray(rawApprovals)
+      ? rawApprovals.length
+      : 0;
+    bundleSizeExceeded =
+      members.length > MAX_BUNDLE_MEMBERS ||
+      approvalsCount > MAX_BUNDLE_MEMBERS;
     if (obj?.type === "hcs-witness-bundle" && obj.version !== 1) {
-      errors.push("UNSUPPORTED_VERSION");
+      pushErrorOnce(errors, "UNSUPPORTED_VERSION");
     }
-    if (!checkSchema(bundleSchema, document)) {
-      errors.push("SCHEMA_INVALID");
+    if (!bundleSizeExceeded && !checkSchema(bundleSchema, document)) {
+      pushErrorOnce(errors, "SCHEMA_INVALID");
     }
   }
 
   const referenceTime = opts.now ?? new Date();
+  if (bundleSizeExceeded) {
+    /* Refus structurel immédiat : aucune signature, empreinte de membre,
+     * lecture d'ancre ou signature de lot n'est évaluée. Le rapport
+     * d'ancre reste neutre faute d'état « non évalué » historique. */
+    pushErrorOnce(errors, "SCHEMA_INVALID");
+    pushErrorOnce(errors, "MEMBER_COUNT_MISMATCH");
+    const envelopeObject = isObject(envelope) ? envelope : null;
+    const proofId =
+      typeof envelopeObject?.proof_id === "string"
+        ? envelopeObject.proof_id
+        : undefined;
+    return {
+      report_version: 1,
+      verdict: "INVALID",
+      input_kind: inputKind,
+      ...(proofId === undefined ? {} : { proof_id: proofId }),
+      errors,
+      inconclusive: [],
+      reasons: [],
+      envelope_only: envelopeOnly,
+      authentic: false,
+      execution_window: executionWindowReport(envelope, referenceTime),
+      members: { checked: false, count: members.length },
+      anchor: {
+        status: "absent",
+        inclusion: false,
+        ots_matches_root: null,
+        bitcoin_block_height: null,
+        pending_calendars: [],
+      },
+      binding: { status: "not_checked", errors: [] },
+      batch_signature: {
+        evaluated: false,
+        status: "not_evaluated",
+        attestation_present: false,
+        batch_id: null,
+        detail: null,
+      },
+      keys: {
+        proof_keyset_origin: opts.keyOrigin ?? "undeclared",
+        anchor_keyset_origin:
+          opts.anchorKeys === undefined
+            ? "absent"
+            : (opts.anchorKeyOrigin ?? "undeclared"),
+        block_header_origin: "absent",
+        comparison: "not_compared",
+      },
+      warnings: [],
+    };
+  }
   const verifyOpts: VerifyOptions = {
     ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.expectedKeysetSha256 === undefined
@@ -213,7 +312,7 @@ export function verifyDocument(
     inputKind === "proof"
       ? verifyProof(document, keyset, verifyOpts)
       : verifyProofV4(envelope, keyset, verifyOpts);
-  errors.push(...authenticity.errors);
+  pushErrorsOnce(errors, authenticity.errors);
   const reasons = [...(authenticity.reasons ?? [])];
   const envelopeObject = isObject(envelope) ? envelope : null;
   const proofId =
@@ -237,10 +336,10 @@ export function verifyDocument(
     memberProofHasAuthenticityError = chain.memberProofErrors.some(
       (memberErrors) => memberErrors.some((code) => code !== "PROOF_EXPIRED"),
     );
-    errors.push(...chain.errors);
+    pushErrorsOnce(errors, chain.errors);
     for (const member of members) {
       if (verifyAnchor(member).status === "invalid") {
-        errors.push("MEMBER_ANCHOR_INVALID");
+        pushErrorOnce(errors, "MEMBER_ANCHOR_INVALID");
       }
     }
   }
@@ -268,19 +367,19 @@ export function verifyDocument(
       errors: binding.errors,
     };
     if (!binding.valid) {
-      errors.push(...binding.errors);
+      pushErrorsOnce(errors, binding.errors);
     }
   }
 
   const anchorTarget = inputKind === "proof" ? document : envelope;
   const anchor = anchorReport(anchorTarget);
   if (anchor.raw.status === "invalid") {
-    errors.push("ANCHOR_INVALID");
+    pushErrorOnce(errors, "ANCHOR_INVALID");
   } else if (anchor.raw.status === "absent" && opts.requireAnchor === true) {
-    errors.push("ANCHOR_REQUIRED");
+    pushErrorOnce(errors, "ANCHOR_REQUIRED");
   } else if (anchor.raw.status === "pending") {
     if (opts.requireAnchor === true) {
-      errors.push("ANCHOR_UNCONFIRMED");
+      pushErrorOnce(errors, "ANCHOR_UNCONFIRMED");
     } else {
       inconclusive.push("ANCHOR_UNCONFIRMED");
     }
@@ -295,14 +394,14 @@ export function verifyDocument(
   if (opts.anchorKeys !== undefined) {
     anchorKeysetOrigin = opts.anchorKeyOrigin ?? "undeclared";
     if (!isAnchorKeyset(opts.anchorKeys)) {
-      errors.push("ANCHOR_KEYS_INVALID");
+      pushErrorOnce(errors, "ANCHOR_KEYS_INVALID");
     } else {
       anchorKeyset = opts.anchorKeys;
       if (
         opts.expectedAnchorKeysetSha256 !== undefined &&
         opts.expectedAnchorKeysetSha256 !== anchorKeysetSha256(anchorKeyset)
       ) {
-        errors.push("ANCHOR_KEYS_PIN_MISMATCH");
+        pushErrorOnce(errors, "ANCHOR_KEYS_PIN_MISMATCH");
       }
     }
   }
@@ -329,7 +428,7 @@ export function verifyDocument(
   if (compared.length > 0) {
     comparison = compared.every(Boolean) ? "match" : "mismatch";
     if (comparison === "mismatch") {
-      errors.push("KEY_COMPARISON_MISMATCH");
+      pushErrorOnce(errors, "KEY_COMPARISON_MISMATCH");
     }
   }
 
@@ -340,14 +439,14 @@ export function verifyDocument(
       opts.expectedKeysetSha256 !== undefined ||
       opts.comparisonKeyset !== undefined;
     if (!proofKeysSufficient) {
-      errors.push("KEY_ORIGIN_INSUFFICIENT");
+      pushErrorOnce(errors, "KEY_ORIGIN_INSUFFICIENT");
     }
     if (anchorKeyset !== undefined) {
       const anchorKeysSufficient =
         opts.expectedAnchorKeysetSha256 !== undefined ||
         opts.comparisonAnchorKeyset !== undefined;
       if (!anchorKeysSufficient) {
-        errors.push("KEY_ORIGIN_INSUFFICIENT");
+        pushErrorOnce(errors, "KEY_ORIGIN_INSUFFICIENT");
       }
     }
   }
@@ -398,9 +497,7 @@ export function verifyDocument(
       continue;
     }
     for (const code of report.errors) {
-      if (!errors.includes(code)) {
-        errors.push(code);
-      }
+      pushErrorOnce(errors, code);
     }
     for (const warning of report.warnings) {
       if (!warnings.includes(warning)) {

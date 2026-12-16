@@ -46,11 +46,15 @@ Options:
   `/.well-known/hcs-witness-keys.json` on the issuing service).
 - `--now`: reference time for expiry checks (default: no expiry check
   in the historical verdict; `execution_window` is still evaluated at
-  the current clock).
+  the current clock). The value must be a real RFC3339 UTC timestamp
+  (`YYYY-MM-DDTHH:MM:SS[.sss]Z`, with a real day of month); JavaScript
+  date normalization or offset forms are usage errors (exit 3).
 - `--expected-keyset-sha256 <hex>`: pin the keyset - SHA-256 of its
   canonical JCS form, i.e. the value of the `ETag` served with
-  `/.well-known/hcs-witness-keys.json`. Obtain it out of band; a mismatch makes
-  the document `INVALID` with `KEYSET_PIN_MISMATCH`.
+  `/.well-known/hcs-witness-keys.json`. The option must be exactly 64
+  lowercase hexadecimal characters, otherwise the CLI exits with a
+  usage error. Obtain it out of band; a mismatch makes the document
+  `INVALID` with `KEYSET_PIN_MISMATCH`.
 - `--action`, `--context`, `--display`: action binding check - must be
   given all three together or not at all. `--context` points to a JSON
   file with the same object sent with the approval request, `--display`
@@ -117,7 +121,8 @@ carry alongside the proofs. Verification is offline and self-contained.
   informational `pending`; beyond it and outside strict mode the report
   carries the warning `BATCH_SIG_OVERDUE`.
 - `--expected-anchor-keyset-sha256 <hex>`: pin the anchor keyset, same
-  semantics as `--expected-keyset-sha256`.
+  semantics as `--expected-keyset-sha256`, including the strict shape
+  of exactly 64 lowercase hexadecimal characters.
 - `--compare-keys <file>` / `--compare-anchor-keys <file>`: an
   independent copy of each keyset (e.g. fetched from the publication
   endpoint). Any divergence is `INVALID` with `KEY_COMPARISON_MISMATCH`.
@@ -632,13 +637,21 @@ Additional input-canonicality and honest-display rules:
   `execution_window.closes_at`, which is then `null`.
 - base64url decoding is canonical: non-zero trailing padding bits are
   rejected, so several encodings cannot decode to the same signature
-  or key bytes. v4 signature values are constrained to base64url.
+  or key bytes. v4 signature values are constrained to base64url. The
+  embedded `anchor.ots` file uses strict canonical padded base64:
+  alphabet, length, terminal padding and zero trailing bits are all
+  enforced before parsing.
 - malformed optional input never becomes an internal error: a malformed
   signed `presence` block makes the proof invalid and is not displayed;
   lone UTF-16 surrogates in keysets, anchor keysets or attestations use
   the normal document error codes; a SLH-DSA-SHA2-192s public key must
   be exactly 48 bytes; malformed `--attestations`, `--context` and
-  `--block-header` inputs are usage errors (exit 3).
+  `--block-header` inputs are usage errors (exit 3). Library misuse is
+  separated from proof failure: `verifyDocument` raises `TypeError` for
+  an invalid `now`, a non-array `attestations` option or a malformed
+  `binding`, while `checkBatchAttestation` and `verifyBatchSignature`
+  return invalid verification results for a wrong-length SLH-DSA key
+  instead of throwing.
 - `DUPLICATE_MEMBER` is an authenticity failure in both text and JSON
   output. `batch_id` and every `anchor:` line carry
   `(not authenticated)` while the batch signature status is not
@@ -652,7 +665,14 @@ Lower-level exports remain available:
   envelope alone is not a complete multi-approver verification.
 - `verifyProofV4` - envelope authenticity and coherence only; use
   `verifyDocument` unless envelope-only verification is deliberate.
-- `verifyBundleMembers` - member-chain linkage rules.
+- `verifyBundleMembers` - member-chain linkage rules. Since 2.4.2 it
+  requires `tenant_id`, `decision` and `approval_id` to be present and
+  coherent: each member tenant must equal the envelope tenant, each
+  member approval id must equal its envelope entry, and member decisions
+  must justify the envelope decision. `members` and `approvals` are
+  bounded to five entries before any member fingerprint, signature or
+  anchor work; non-object members or entries are invalid inputs, never
+  internal errors.
 - `verifyBundle` - convenience wrapper around `verifyDocument` for a
   bundle.
 - `verifyAnchor` - detailed anchor inspection, including `status`.
@@ -696,11 +716,24 @@ A bundle is the self-contained export format:
 }
 ```
 
-The member order must be exactly the order of `approvals`. Every member
-is verified as a complete individual proof (without requiring an
-anchor), its recomputed `proofFingerprint` must equal
+The member order must be exactly the order of `approvals`. Both
+`members` and `approvals` are limited to five entries
+(`MAX_BUNDLE_MEMBERS`): `verifyDocument` rejects an oversized bundle
+immediately with `SCHEMA_INVALID` and `MEMBER_COUNT_MISMATCH`, before
+any signature, member fingerprint, anchor or batch-signature work, and
+`verifyBundleMembers` applies the same bound before walking the chain.
+Non-object members or approval entries are invalid, never internal
+errors. Every member is verified as a complete individual proof (without
+requiring an anchor), its recomputed `proofFingerprint` must equal
 `approvals[i].sha256`, and its `(action, context_sha256,
-display_sha256)` triplet must equal the envelope's triplet. Member
+display_sha256)` triplet must equal the envelope's triplet. Since
+2.4.2 the linkage also authenticates the tenant, approval and decision
+relationships: `member.tenant_id` must equal `envelope.tenant_id`
+(`MEMBER_TENANT_MISMATCH`), `member.approval_id` must equal
+`approvals[i].approval_id` (`MEMBER_APPROVAL_MISMATCH`), an approved
+envelope requires every member to be approved, and a denied envelope
+requires at least one denied member (`MEMBER_DECISION_MISMATCH`).
+Missing envelope fields are failures, never skipped checks. Member
 anchors are optional: absent or pending member anchors are neutral,
 while a present but incoherent member anchor invalidates the bundle
 with `MEMBER_ANCHOR_INVALID`.
@@ -750,6 +783,13 @@ ots verify anchors/<batch_id>.ots
 Invalid top-level anchors make the document `INVALID`; pending top-level
 anchors make it `INCONCLUSIVE` unless `--require-anchor` is used, in
 which case they make it `INVALID`.
+
+For legacy anchors without `leaf_count`, the verifier does not search
+the batch size. It derives the unique RFC 6962 tree shape from
+`(leaf_index, path.length)` and performs exactly one inclusion check;
+out-of-range or inconsistent values are invalid. Block-header proof of
+work also fails closed when the compact nBits sign bit is set: the
+target is zero and the header cannot be accepted.
 
 ## Proof format and compatibility
 
@@ -902,6 +942,20 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   relecture après `DUPLICATE_MEMBER` bornée et itérative, et affichage
   `confirming` exact : signatures vérifiées, timestamp public pas encore
   confirmé.
+- Sécurité 2.4.2 : plus aucune recherche exhaustive de `leaf_count` -
+  la forme Merkle est dérivée puis vérifiée une seule fois ; les bundles
+  v4 contrôlent tenant, identifiant d'approbation et cohérence des
+  décisions (`MEMBER_TENANT_MISMATCH`, `MEMBER_APPROVAL_MISMATCH`,
+  `MEMBER_DECISION_MISMATCH`), bornent membres et entrées à cinq avant
+  tout calcul coûteux et rejettent proprement les membres non objets ;
+  les erreurs agrégées sont dédupliquées et accumulées sans étalement
+  variable ; `anchor.ots` est en base64 canonique strict ; `--now` et
+  les empreintes hexadécimales des jeux de clés sont validés
+  strictement ; le bit de signe nBits et les clés SLH-DSA de mauvaise
+  longueur échouent fermé. Une suite permanente de déformation à
+  graine fixe, shardée en huit workers, vérifie 20 000 documents mutés :
+  aucune exception, jamais de verdict favorable quand le contenu signé
+  diffère, et moins de deux secondes par document hostile.
 - Provenance : `npm audit signatures` + badge de provenance sur la page
   npm ; publication par trusted publishing OIDC depuis GitHub Actions,
   sans aucun jeton.

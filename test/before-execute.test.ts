@@ -410,7 +410,7 @@ describe("verifyBeforeExecute - refus fermés", () => {
     const result = await execute(bundle, { requiredApprovals: 2 });
     expect(result.allow).toBe(false);
     if (result.allow) throw new Error("unexpected allow");
-    expect(result.codes).toContain("TENANT_MISMATCH");
+    expect(result.codes).toContain("MEMBER_TENANT_MISMATCH");
   });
 
   it("refuse un bundle dont un membre signé est un refus", async () => {
@@ -421,7 +421,7 @@ describe("verifyBeforeExecute - refus fermés", () => {
     const result = await execute(bundle, { requiredApprovals: 2 }, replay);
     expect(result.allow).toBe(false);
     if (result.allow) throw new Error("unexpected allow");
-    expect(result.codes).toContain("MEMBER_NOT_APPROVED");
+    expect(result.codes).toContain("MEMBER_DECISION_MISMATCH");
     expect(replay.calls).toHaveLength(0);
   });
 

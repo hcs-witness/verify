@@ -55,7 +55,11 @@ function parseArgs(args: string[]): ReportCliArgs {
     } else if (a === "--require-confirmed-anchor") {
       out.requireConfirmedAnchor = true;
     } else if (a === "--expected-keyset-sha256") {
-      out.expectedKeysetSha256 = next(i, a);
+      const value = next(i, a);
+      if (!/^[0-9a-f]{64}$/.test(value)) {
+        throw new UsageError("invalid --expected-keyset-sha256 value");
+      }
+      out.expectedKeysetSha256 = value;
       i += 1;
     } else if (a === "--json") {
       out.json = true;

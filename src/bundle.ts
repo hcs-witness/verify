@@ -1,5 +1,7 @@
 import { NonJsonValueError } from "./jcs.js";
+import { pushErrorOnce } from "./error-utils.js";
 import { proofFingerprint } from "./fingerprint.js";
+import { MAX_BUNDLE_MEMBERS } from "./schema.js";
 import {
   verifyProof,
   type VerifyErrorCode,
@@ -11,6 +13,8 @@ export type BundleErrorCode =
   | "MEMBER_ORDER_MISMATCH"
   | "MEMBER_SHA256_MISMATCH"
   | "MEMBER_PROOF_INVALID"
+  | "MEMBER_TENANT_MISMATCH"
+  | "MEMBER_APPROVAL_MISMATCH"
   | "MEMBER_DECISION_MISMATCH"
   | "MEMBER_SUBJECT_MISMATCH"
   | "MEMBER_DUPLICATE_APPROVER"
@@ -31,6 +35,9 @@ interface BundleVerificationDetails extends BundleVerification {
 
 interface Memberish {
   proof_id?: unknown;
+  tenant_id?: unknown;
+  approval_id?: unknown;
+  decision?: unknown;
   action?: unknown;
   subject_ref?: unknown;
   context_sha256?: unknown;
@@ -68,6 +75,9 @@ function orgPseudonymOf(member: Memberish): string | null {
 }
 
 function fingerprintOrNull(member: unknown): string | null {
+  if (typeof member !== "object" || member === null || Array.isArray(member)) {
+    return null;
+  }
   try {
     return proofFingerprint(member);
   } catch (error) {
@@ -78,8 +88,11 @@ function fingerprintOrNull(member: unknown): string | null {
 
 /**
  * Vérifie la chaîne de liaison entre une enveloppe v4 et ses membres.
- * Les ancres ne sont pas exigées des membres ; leur validité éventuelle
- * est contrôlée par verifyDocument. Mêmes règles que la plateforme.
+ * Depuis 2.4.2, cette liaison exige tenant_id, decision et approval_id :
+ * tenant et approval doivent être identiques à ceux de l'enveloppe ou de
+ * son entrée, et la décision des membres doit être cohérente avec celle
+ * de l'enveloppe. Les ancres ne sont pas exigées des membres ; leur
+ * validité éventuelle est contrôlée par verifyDocument.
  */
 export function verifyBundleMembersDetailed(
   envelope: unknown,
@@ -90,6 +103,8 @@ export function verifyBundleMembersDetailed(
   const errors: BundleErrorCode[] = [];
   const memberProofErrors: (readonly VerifyErrorCode[])[] = [];
   const env = recordOrEmpty(envelope) as {
+    tenant_id?: unknown;
+    decision?: unknown;
     action?: unknown;
     context_sha256?: unknown;
     display_sha256?: unknown;
@@ -97,9 +112,29 @@ export function verifyBundleMembersDetailed(
     approvals?: unknown;
     approver_distinctness?: unknown;
   };
-  const entries = Array.isArray(env.approvals) ? env.approvals : [];
+  const rawApprovals: unknown = env.approvals;
+  const approvalsIsArray = Array.isArray(rawApprovals);
+  const entries: readonly unknown[] = approvalsIsArray ? rawApprovals : [];
+  if (
+    members.length > MAX_BUNDLE_MEMBERS ||
+    entries.length > MAX_BUNDLE_MEMBERS
+  ) {
+    return {
+      valid: false,
+      errors: ["MEMBER_COUNT_MISMATCH"],
+      memberProofErrors,
+    };
+  }
+  if (!approvalsIsArray) {
+    pushErrorOnce(errors, "MEMBER_APPROVAL_MISMATCH");
+  }
   if (members.length !== entries.length) {
-    errors.push("MEMBER_COUNT_MISMATCH");
+    pushErrorOnce(errors, "MEMBER_COUNT_MISMATCH");
+  }
+  for (const rawEntry of entries) {
+    if (recordOrEmpty(rawEntry).approval_id === undefined) {
+      pushErrorOnce(errors, "MEMBER_APPROVAL_MISMATCH");
+    }
   }
   const subjectRefs = Array.isArray(env.subject_refs) ? env.subject_refs : [];
   const seenSubjects = new Set<string>();
@@ -107,10 +142,32 @@ export function verifyBundleMembersDetailed(
   const seenOrgPseudonyms = new Set<string>();
   const distinctness = env.approver_distinctness;
   if (distinctness !== "credential" && distinctness !== "org_identity") {
-    errors.push("APPROVER_DISTINCTNESS_INVALID");
+    pushErrorOnce(errors, "APPROVER_DISTINCTNESS_INVALID");
   }
   let orgSeen = false;
   let orgMissingSeen = false;
+  if (env.tenant_id === undefined) {
+    pushErrorOnce(errors, "MEMBER_TENANT_MISMATCH");
+  }
+  if (env.decision === "approved") {
+    if (
+      members.some(
+        (raw) => (recordOrEmpty(raw) as Memberish).decision !== "approved",
+      )
+    ) {
+      pushErrorOnce(errors, "MEMBER_DECISION_MISMATCH");
+    }
+  } else if (env.decision === "denied") {
+    if (
+      !members.some(
+        (raw) => (recordOrEmpty(raw) as Memberish).decision === "denied",
+      )
+    ) {
+      pushErrorOnce(errors, "MEMBER_DECISION_MISMATCH");
+    }
+  } else {
+    pushErrorOnce(errors, "MEMBER_DECISION_MISMATCH");
+  }
   const n = Math.min(members.length, entries.length);
   for (let i = 0; i < n; i += 1) {
     const rawMember = members[i];
@@ -120,12 +177,21 @@ export function verifyBundleMembersDetailed(
       proof_id?: unknown;
       sha256?: unknown;
     };
+    if (member.tenant_id !== env.tenant_id) {
+      pushErrorOnce(errors, "MEMBER_TENANT_MISMATCH");
+    }
+    if (
+      entry.approval_id !== undefined &&
+      member.approval_id !== entry.approval_id
+    ) {
+      pushErrorOnce(errors, "MEMBER_APPROVAL_MISMATCH");
+    }
     if (member.proof_id !== entry.proof_id) {
-      errors.push("MEMBER_ORDER_MISMATCH");
+      pushErrorOnce(errors, "MEMBER_ORDER_MISMATCH");
       continue;
     }
     if (fingerprintOrNull(rawMember) !== entry.sha256) {
-      errors.push("MEMBER_SHA256_MISMATCH");
+      pushErrorOnce(errors, "MEMBER_SHA256_MISMATCH");
     }
     const result = verifyProof(rawMember, keyset, {
       ...(opts.now === undefined ? {} : { now: opts.now }),
@@ -135,29 +201,29 @@ export function verifyBundleMembersDetailed(
     });
     memberProofErrors.push(result.errors);
     if (!result.valid) {
-      errors.push("MEMBER_PROOF_INVALID");
+      pushErrorOnce(errors, "MEMBER_PROOF_INVALID");
     }
     if (
       member.action !== env.action ||
       member.context_sha256 !== env.context_sha256 ||
       member.display_sha256 !== env.display_sha256
     ) {
-      errors.push("MEMBER_DECISION_MISMATCH");
+      pushErrorOnce(errors, "MEMBER_DECISION_MISMATCH");
     }
     if (
       typeof member.subject_ref !== "string" ||
       !subjectRefs.includes(member.subject_ref)
     ) {
-      errors.push("MEMBER_SUBJECT_MISMATCH");
+      pushErrorOnce(errors, "MEMBER_SUBJECT_MISMATCH");
     } else if (seenSubjects.has(member.subject_ref)) {
-      errors.push("MEMBER_DUPLICATE_APPROVER");
+      pushErrorOnce(errors, "MEMBER_DUPLICATE_APPROVER");
     } else {
       seenSubjects.add(member.subject_ref);
     }
     const cred = credentialOf(member);
     if (cred !== null) {
       if (seenCredentials.has(cred)) {
-        errors.push("MEMBER_DUPLICATE_APPROVER");
+        pushErrorOnce(errors, "MEMBER_DUPLICATE_APPROVER");
       } else {
         seenCredentials.add(cred);
       }
@@ -166,13 +232,13 @@ export function verifyBundleMembersDetailed(
     if (orgPseudonym === null) {
       orgMissingSeen = true;
       if (distinctness === "org_identity") {
-        errors.push("MEMBER_ORG_IDENTITY_MISSING");
+        pushErrorOnce(errors, "MEMBER_ORG_IDENTITY_MISSING");
       }
     } else {
       orgSeen = true;
       if (distinctness === "org_identity") {
         if (seenOrgPseudonyms.has(orgPseudonym)) {
-          errors.push("MEMBER_DUPLICATE_ORG_IDENTITY");
+          pushErrorOnce(errors, "MEMBER_DUPLICATE_ORG_IDENTITY");
         } else {
           seenOrgPseudonyms.add(orgPseudonym);
         }
@@ -184,7 +250,7 @@ export function verifyBundleMembersDetailed(
     orgSeen &&
     members.length === entries.length
   ) {
-    errors.push("APPROVER_DISTINCTNESS_INCONSISTENT");
+    pushErrorOnce(errors, "APPROVER_DISTINCTNESS_INCONSISTENT");
   }
   if (
     distinctness === "org_identity" &&
@@ -192,7 +258,7 @@ export function verifyBundleMembersDetailed(
     orgMissingSeen &&
     members.length === entries.length
   ) {
-    errors.push("APPROVER_DISTINCTNESS_INCONSISTENT");
+    pushErrorOnce(errors, "APPROVER_DISTINCTNESS_INCONSISTENT");
   }
   return {
     valid: errors.length === 0,

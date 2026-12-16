@@ -16,5 +16,10 @@
   "invalid-distinctness-inconsistent.json": "65ebf14088a590ae7c0d84fa74a103699651c877d36e655edc513bc1355e536f",
   "invalid-member-order.json": "b83f2f01c5922e50f309a3d381558e54a7525b65f29c8a722efd478c0b8c176b",
   "keys-v4-test.json": "750f5a78b0a5998d598ae62f5819b19dfa3c802cf0d932260539edda9d89c19a",
-  "verification-context.json": "55bb734b4e13dad7c7e164299d2657868043a2afd781a7d8d4e4e12b01d446ba"
+  "verification-context.json": "55bb734b4e13dad7c7e164299d2657868043a2afd781a7d8d4e4e12b01d446ba",
+  "invalid-decision-approved-member-denied.json": "e1f8c7328303d06c41f1701f3aafb3ff21b94036f12b96ef85a7bcaca79b1f9c",
+  "invalid-decision-denied-members-approved.json": "1338167f39cf840749616d0b8e17c3d4a93709ab332799da388e9fd949b0e458",
+  "invalid-member-approval-id.json": "89b6a5e22fdad47081f6de3056bbe07660d82e285c7894391643932c16902638",
+  "invalid-member-tenant.json": "cc6e10fe03419422753941c96b3d54007449c0a8a4bf59316c43eec7ca63bb74",
+  "keys-v4-linkage-test.json": "f88031123bbd4ba59dfc08f8da2e1a2a10fc989d6c6c32fa6c3779dd4c6d7c8f"
 }

@@ -8,6 +8,7 @@ import {
   StrictJsonError,
 } from "./strict-json.js";
 
+import { parseStrictRfc3339Utc } from "./date.js";
 import { writeOutputLine } from "./output.js";
 import { runReportCli } from "./presencebench/report-cli.js";
 import {
@@ -107,12 +108,16 @@ function parseArgs(args: string[]): CliArgs {
       out.keys = next(i, a);
       i += 1;
     } else if (a === "--now") {
-      const t = Date.parse(next(i, a));
-      if (Number.isNaN(t)) throw new UsageError("invalid --now value");
+      const t = parseStrictRfc3339Utc(next(i, a));
+      if (t === null) throw new UsageError("invalid --now value");
       out.now = new Date(t);
       i += 1;
     } else if (a === "--expected-keyset-sha256") {
-      out.expectedKeysetSha256 = next(i, a);
+      const value = next(i, a);
+      if (!/^[0-9a-f]{64}$/.test(value)) {
+        throw new UsageError("invalid --expected-keyset-sha256 value");
+      }
+      out.expectedKeysetSha256 = value;
       i += 1;
     } else if (a === "--action") {
       out.action = next(i, a);
@@ -159,7 +164,11 @@ function parseArgs(args: string[]): CliArgs {
       out.graceHours = value;
       i += 1;
     } else if (a === "--expected-anchor-keyset-sha256") {
-      out.expectedAnchorKeysetSha256 = next(i, a);
+      const value = next(i, a);
+      if (!/^[0-9a-f]{64}$/.test(value)) {
+        throw new UsageError("invalid --expected-anchor-keyset-sha256 value");
+      }
+      out.expectedAnchorKeysetSha256 = value;
       i += 1;
     } else if (a === "--compare-keys") {
       out.compareKeys = next(i, a);

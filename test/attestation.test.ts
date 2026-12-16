@@ -135,12 +135,17 @@ describe("checkBatchAttestation", () => {
     );
   });
 
-  itSlow("clé publique de mauvaise taille → erreur explicite", () => {
-    const a = signAttestation(key, CONTENT);
-    expect(() => checkBatchAttestation(a, new Uint8Array(10))).toThrow(
-      "48 bytes",
-    );
-  });
+  itSlow(
+    "clé publique de mauvaise taille → key_malformed sans exception",
+    () => {
+      const a = signAttestation(key, CONTENT);
+      expect(() => checkBatchAttestation(a, new Uint8Array(10))).not.toThrow();
+      expect(checkBatchAttestation(a, new Uint8Array(10))).toEqual({
+        verdict: "key_malformed",
+        schemaValid: true,
+      });
+    },
+  );
 
   itSlow("les constantes de taille sont celles de FIPS 205 pour 192s", () => {
     expect(SLH_DSA_SIG_BYTES).toBe(16_224);
