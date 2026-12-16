@@ -20,7 +20,27 @@ function assertJsonValue(
   }
   switch (typeof value) {
     case "boolean":
+      return;
     case "string":
+      // RFC 8785 opère sur des scalaires Unicode : une demi-paire de
+      // substitution isolée rend la canonisation impossible — la valeur
+      // n'est pas un texte JSON canonisable, au même titre qu'un nombre
+      // non fini. Sans ce rejet, la bibliothèque de canonisation lève
+      // une erreur non typée qui échappe au traitement des vérificateurs.
+      const str: string = value;
+      for (let i = 0; i < str.length; i += 1) {
+        const code = str.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = str.charCodeAt(i + 1);
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            i += 1;
+          } else {
+            throw new NonJsonValueError(path, "lone surrogate");
+          }
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          throw new NonJsonValueError(path, "lone surrogate");
+        }
+      }
       return;
     case "number":
       if (!Number.isFinite(value)) {
@@ -49,6 +69,7 @@ function assertJsonValue(
       throw new NonJsonValueError(path, "non-plain object");
     }
     for (const [key, member] of Object.entries(obj)) {
+      assertJsonValue(key, `${path}<key>`, seen);
       assertJsonValue(member, `${path}.${key}`, seen);
     }
   } finally {

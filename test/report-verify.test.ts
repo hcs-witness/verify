@@ -180,7 +180,10 @@ describe("verifyReport - document et jeu de clés", () => {
 
   it("les deux kid inconnus ensemble", () => {
     const ks = baseKeyset();
-    for (const key of ks.keys) key.kid = "autre-kid";
+    // kids distincts — un kid dupliqué serait KEYSET_INVALID, pas UNKNOWN.
+    ks.keys.forEach((key, index) => {
+      key.kid = `autre-kid-${String(index)}`;
+    });
     const r = verifyReport(validReport(), ks);
     expect(r.errors).toContain("ES256_KID_UNKNOWN");
     expect(r.errors).toContain("MLDSA_KID_UNKNOWN");

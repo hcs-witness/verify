@@ -48,7 +48,12 @@ export type ReportErrorCode =
   | "ES256_SIG_INVALID"
   | "MLDSA_SIG_INVALID"
   | "ANCHOR_INVALID"
-  | "ANCHOR_UNCONFIRMED";
+  | "ANCHOR_UNCONFIRMED"
+  // DUPLICATE_MEMBER n'est pas un code de la vérification proprement
+  // dite : il est rendu par le CLI quand un fichier lu porte un nom de
+  // membre en double (RFC 8785 impose I-JSON) — le document ambigu est
+  // rejeté avant même la vérification.
+  | "DUPLICATE_MEMBER";
 
 export type ReportInconclusiveCode = "ANCHOR_UNCONFIRMED";
 

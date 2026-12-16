@@ -4,6 +4,85 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.4.0] - 2026-12-16
+
+### Sécurité
+
+**Avis de sécurité — les versions antérieures acceptent les documents
+JSON portant des noms de membres en double.** Le CLI lisait les fichiers
+par `JSON.parse`, qui accepte les doublons et garde silencieusement la
+dernière occurrence. Un faux membre placé avant le vrai — par exemple
+`"decision": "denied"` inséré avant le `"decision": "approved"`
+authentique — était donc invisible pour la vérification : le document
+pouvait obtenir le verdict `VALID` alors que sa forme est ambiguë et
+qu'un lecteur strict lui aurait donné un sens différent. Le RFC 8785,
+sur lequel reposent toutes les signatures vérifiées par cette
+bibliothèque, impose I-JSON (RFC 7493) et donc l'unicité des noms de
+membres. **Tout verdict `VALID` produit par une version antérieure sur
+un document lu depuis un fichier doit être revérifié avec cette
+version.** Les preuves et exports émis par la plateforme HCS Witness
+ne produisent jamais de doublons ; le risque concerne les documents
+modifiés en transit ou les fichiers d'origine incertaine.
+
+**Le même avis couvre deux autres défauts corrigés dans cette
+version.** Un jeu de clés portant deux entrées de même `kid` était
+accepté : la recherche prenait la première entrée et une clé
+« retired » placée après restait invisible — le jeu est désormais
+rejeté (`KEYSET_INVALID` / `ANCHOR_KEYS_INVALID`) dans les trois
+formats (clés de preuve, clés d'ancrage, clés de rapports
+PresenceBench). Et la sortie texte affichait bruts les caractères de
+format Unicode — inversion de sens, isolats, espaces sans largeur —
+permettant à un document hostile de manipuler ce que le terminal
+présente comme verdict ; toute valeur affichée passe désormais par
+`escapeDisplay` (catégories Cc, Cf, Zl, Zp, Cs).
+
+Corrections :
+
+- lecture stricte `parseStrictJson` exportée : même grammaire et même
+  valeur que `JSON.parse`, mais tout nom de membre en double dans un
+  même objet — comparé **après** décodage des échappements
+  (`"dec\u0069sion"` entre en collision avec `"decision"`) — lève
+  `DuplicateMemberError` ; `"__proto__"` est construit en propriété
+  propre, jamais écrit dans le prototype ; profondeur bornée à 128
+  niveaux (`TOO_DEEP`) et taille bornée à 16 Mi caractères (`TOO_LARGE`,
+  constante `STRICT_JSON_MAX_INPUT_CHARS`) ;
+- le CLI applique cette lecture à **tous** les fichiers qu'il charge —
+  preuve ou bundle, clés, clés d'ancrage, attestations, contexte,
+  en-tête de bloc, jeux de clés de comparaison et rapports
+  PresenceBench : tout doublon rend le verdict `INVALID` avec le code
+  `DUPLICATE_MEMBER`, quel que soit le contenu survivant ;
+- la bibliothèque reçoit un objet déjà lu et ne peut pas détecter les
+  doublons à elle seule : il est documenté que l'appelant DOIT utiliser
+  `parseStrictJson` (voir README, « Strict JSON reading »).
+
+### Ajouté
+
+- La sortie texte affiche les valeurs effectivement vérifiées :
+  `decision:` et `action:` figurent désormais sous `proof_id:` — le
+  verdict `VALID` dit ce qu'il a validé. Les caractères de contrôle
+  éventuels y sont échappés (`\n`, `\u00XX`) et ne peuvent ni casser
+  les lignes ni manipuler le terminal.
+- `parseStrictJson`, `StrictJsonError`, `DuplicateMemberError`,
+  `escapeDisplay` et les constantes `STRICT_JSON_MAX_DEPTH` /
+  `STRICT_JSON_MAX_INPUT_CHARS` sont exportés.
+- Unicité des `kid` imposée dans `isKeyset`, `isAnchorKeyset` et
+  `isPresenceBenchKeyset` (helper `hasDuplicateKid` exporté) — les jeux
+  publiés réels, sans doublon, passent inchangés.
+- Quand l'authenticité affichée n'est pas « authentic », les lignes
+  `decision:` et `action:` portent la mention « (not authenticated) ».
+- Un fichier portant un doublon suivi d'une malformation est refusé
+  proprement en erreur d'usage — jamais d'« internal error ».
+- Une demi-paire de substitution isolée dans un document v4 rend le
+  verdict `INVALID` (`SCHEMA_INVALID`) au lieu de lever une erreur
+  interne — le rejet est au point unique de la canonisation JCS
+  (RFC 8785 n'opère que sur des scalaires Unicode), ce qui couvre
+  toutes les versions de documents et les rapports.
+
+### Non-régression
+
+Tous les vecteurs existants donnent le même verdict qu'en 2.3.0 —
+aucun document valide ne contient de doublon par construction.
+
 ## [2.3.0] - 2026-12-15
 
 Vérification des attestations de lot SLH-DSA-SHA2-192s (ADR 0078 de la

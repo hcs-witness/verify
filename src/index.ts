@@ -1,4 +1,13 @@
 export { canonicalBytes, NonJsonValueError } from "./jcs.js";
+export { escapeDisplay } from "./display.js";
+export {
+  parseStrictJson,
+  StrictJsonError,
+  DuplicateMemberError,
+  STRICT_JSON_MAX_DEPTH,
+  STRICT_JSON_MAX_INPUT_CHARS,
+  type StrictJsonErrorCode,
+} from "./strict-json.js";
 export {
   DIFFICULTY_FLOOR_REFERENCE_BITS,
   DIFFICULTY_FLOOR_DIVISOR,
@@ -14,6 +23,7 @@ export { checkSchema, type JsonSchema } from "./check.js";
 export {
   keysetSchema,
   keysetSha256,
+  hasDuplicateKid,
   isKeyset,
   type Keyset,
   type KeysetKey,

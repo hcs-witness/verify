@@ -1,4 +1,5 @@
 import { checkSchema, type JsonSchema } from "./check.js";
+import { hasDuplicateKid } from "./keyset.js";
 import { canonicalBytes } from "./jcs.js";
 import { sha256 } from "./hash.js";
 
@@ -89,7 +90,10 @@ export interface AnchorKeyset {
 }
 
 export function isAnchorKeyset(value: unknown): value is AnchorKeyset {
-  return checkSchema(anchorKeysetSchema, value);
+  return (
+    checkSchema(anchorKeysetSchema, value) &&
+    !hasDuplicateKid((value as AnchorKeyset).keys)
+  );
 }
 
 function hex(bytes: Uint8Array): string {

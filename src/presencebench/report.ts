@@ -1,6 +1,6 @@
 import { checkSchema, type JsonSchema } from "../check.js";
 import { canonicalBytes } from "../jcs.js";
-import type { Keyset } from "../keyset.js";
+import { hasDuplicateKid, type Keyset } from "../keyset.js";
 
 import type { PresenceBenchReport } from "./report-types.js";
 
@@ -49,7 +49,10 @@ export function isPresenceBenchReport(
 
 /** Le jeu de clés satisfait le schéma publié presencebench-keys-v1. */
 export function isPresenceBenchKeyset(value: unknown): value is Keyset {
-  return checkSchema(presenceBenchKeysetSchema, value);
+  return (
+    checkSchema(presenceBenchKeysetSchema, value) &&
+    !hasDuplicateKid((value as Keyset).keys)
+  );
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -93,8 +93,24 @@ export interface Keyset {
   keys: KeysetKey[];
 }
 
+/**
+ * Unicité des kid : sans elle, la première entrée d'un kid masque les
+ * suivantes — une clé « retired » placée après l'originale serait
+ * invisible et la vérification utiliserait la première.
+ */
+export function hasDuplicateKid(keys: readonly { kid: string }[]): boolean {
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key.kid)) return true;
+    seen.add(key.kid);
+  }
+  return false;
+}
+
 export function isKeyset(value: unknown): value is Keyset {
-  return checkSchema(keysetSchema, value);
+  return (
+    checkSchema(keysetSchema, value) && !hasDuplicateKid((value as Keyset).keys)
+  );
 }
 
 function hex(bytes: Uint8Array): string {

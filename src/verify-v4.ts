@@ -160,7 +160,16 @@ export function verifyProofV4(
   const unsigned = { ...p } as Record<string, unknown>;
   delete unsigned.sig;
   delete unsigned.anchor;
-  const payload = canonicalBytes(unsigned);
+  // La canonisation JCS refuse les demi-paires de substitution isolées
+  // (RFC 8785) : un tel document ne peut pas avoir de signature valide
+  // — même traitement qu'en v1/v2/v3, jamais d'exception non rattrapée.
+  let payload: Uint8Array;
+  try {
+    payload = canonicalBytes(unsigned);
+  } catch {
+    errors.push("SCHEMA_INVALID");
+    return done(p.proof_id);
+  }
 
   if (esKey !== undefined) {
     const sig = b64urlToBytes(p.sig.es256.value);
