@@ -3,6 +3,7 @@ import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 import { b64urlToBytes } from "./base64.js";
+import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { canonicalBytes } from "./jcs.js";
 import {
   isKeyset,
@@ -26,8 +27,7 @@ const P256_ORDER =
   0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 function parseTime(value: string): number {
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? Number.NaN : t;
+  return parseStrictRfc3339UtcOrNaN(value);
 }
 
 function keyCoversIssuance(
@@ -37,7 +37,8 @@ function keyCoversIssuance(
   const nb = parseTime(key.not_before);
   if (Number.isNaN(nb) || issuedMs < nb) return false;
   const na = key.not_after === undefined ? undefined : parseTime(key.not_after);
-  return na === undefined || Number.isNaN(na) || issuedMs <= na;
+  if (na === undefined) return true;
+  return !Number.isNaN(na) && issuedMs <= na;
 }
 
 function objectValues(value: unknown): Record<string, unknown> | null {

@@ -7,6 +7,8 @@
  * presencebench:report:v1 versé dans ce dépôt.
  */
 
+import { isRfc3339UtcPattern, isStrictRfc3339Utc } from "./date.js";
+
 export interface JsonSchema {
   readonly type?: string;
   readonly const?: unknown;
@@ -75,8 +77,11 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
     if (schema.minLength !== undefined && value.length < schema.minLength) {
       return false;
     }
-    if (schema.pattern !== undefined && !regex(schema.pattern).test(value)) {
-      return false;
+    if (schema.pattern !== undefined) {
+      if (!regex(schema.pattern).test(value)) return false;
+      if (isRfc3339UtcPattern(schema.pattern) && !isStrictRfc3339Utc(value)) {
+        return false;
+      }
     }
   }
   if (typeof value === "number") {
@@ -104,7 +109,7 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
   }
   if (isObject(value)) {
     for (const key of schema.required ?? []) {
-      if (!(key in value)) return false;
+      if (!Object.hasOwn(value, key)) return false;
     }
     const props = schema.properties ?? {};
     const patterns = Object.entries(schema.patternProperties ?? {}).map(

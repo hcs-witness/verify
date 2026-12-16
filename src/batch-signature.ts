@@ -4,6 +4,7 @@ import {
   type BatchAttestation,
 } from "./attestation.js";
 import { inSigningPeriod, type AnchorKeyset } from "./anchor-keys.js";
+import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { b64urlToBytes } from "./base64.js";
 import { type BitcoinBlockHeaderCheck } from "./bitcoin-header.js";
 import { verifyAnchor } from "./anchor.js";
@@ -153,7 +154,7 @@ export function verifyBatchSignature(
   }
   const signedAtMs =
     typeof document.issued_at === "string"
-      ? Date.parse(document.issued_at)
+      ? parseStrictRfc3339UtcOrNaN(document.issued_at)
       : Number.NaN;
   if (Number.isNaN(signedAtMs)) {
     // Le document est déjà invalide en amont (schéma) — ce module ne
@@ -285,22 +286,18 @@ function evaluateAttestation(
   if (key === undefined) {
     return invalid("slh_kid_unknown");
   }
-  const createdMs = Date.parse(a.created_at);
-  const notBefore = Date.parse(key.not_before);
+  const createdMs = parseStrictRfc3339UtcOrNaN(a.created_at);
+  const notBefore = parseStrictRfc3339UtcOrNaN(key.not_before);
   if (
-    !Number.isNaN(notBefore) &&
-    !Number.isNaN(createdMs) &&
+    Number.isNaN(createdMs) ||
+    Number.isNaN(notBefore) ||
     createdMs < notBefore
   ) {
     return invalid("key_not_valid_at_creation");
   }
   if (key.not_after !== undefined) {
-    const notAfter = Date.parse(key.not_after);
-    if (
-      !Number.isNaN(notAfter) &&
-      !Number.isNaN(createdMs) &&
-      createdMs > notAfter
-    ) {
+    const notAfter = parseStrictRfc3339UtcOrNaN(key.not_after);
+    if (Number.isNaN(notAfter) || createdMs > notAfter) {
       return invalid("key_not_valid_at_creation");
     }
   }

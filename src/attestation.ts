@@ -2,7 +2,8 @@ import { slh_dsa_sha2_192s } from "@noble/post-quantum/slh-dsa.js";
 
 import { b64urlToBytes } from "./base64.js";
 import { checkSchema, type JsonSchema } from "./check.js";
-import { canonicalBytes } from "./jcs.js";
+import { RFC3339_UTC_PATTERN } from "./date.js";
+import { canonicalBytes, hasLoneSurrogate } from "./jcs.js";
 
 /**
  * Attestation de lot détachée (ADR 0078) : signature SLH-DSA-SHA2-192s
@@ -25,7 +26,7 @@ const hex64: JsonSchema = { type: "string", pattern: "^[0-9a-f]{64}$" };
 const b64url: JsonSchema = { type: "string", pattern: "^[A-Za-z0-9_-]+$" };
 const rfc3339Utc: JsonSchema = {
   type: "string",
-  pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$",
+  pattern: RFC3339_UTC_PATTERN,
 };
 
 /** Schéma strict de l'attestation de lot — tout champ inconnu est rejeté. */
@@ -64,7 +65,7 @@ export interface BatchAttestation {
 }
 
 export function isBatchAttestation(value: unknown): value is BatchAttestation {
-  return checkSchema(batchAttestationSchema, value);
+  return checkSchema(batchAttestationSchema, value) && !hasLoneSurrogate(value);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

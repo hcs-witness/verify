@@ -7,7 +7,7 @@ import {
   type BatchSignatureStatus,
   type BatchSignatureWarningCode,
 } from "./batch-signature.js";
-import { keysetSha256 } from "./keyset.js";
+import { isKeyset, keysetSha256 } from "./keyset.js";
 import {
   executionWindowReport,
   hasAuthenticityError,
@@ -312,7 +312,11 @@ export function verifyDocument(
   let comparison: "not_compared" | "match" | "mismatch" = "not_compared";
   const compared: boolean[] = [];
   if (opts.comparisonKeyset !== undefined) {
-    compared.push(keysetSha256(opts.comparisonKeyset) === keysetSha256(keyset));
+    compared.push(
+      isKeyset(opts.comparisonKeyset) &&
+        isKeyset(keyset) &&
+        keysetSha256(opts.comparisonKeyset) === keysetSha256(keyset),
+    );
   }
   if (opts.comparisonAnchorKeyset !== undefined) {
     compared.push(

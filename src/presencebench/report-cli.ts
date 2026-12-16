@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import {
   DuplicateMemberError,
   StrictJsonError,
+  parseJsonAllowingDuplicateMembers,
   parseStrictJson,
 } from "../strict-json.js";
 
-import { escapeDisplay } from "../display.js";
+import { writeOutputLine } from "../output.js";
 
 import { presenceBenchProductionKeyset } from "./report.js";
 import {
@@ -76,9 +77,9 @@ function parseArgs(args: string[]): ReportCliArgs {
 // Lecture stricte ici aussi (RFC 8785 impose I-JSON) : tout nom de
 // membre en double, comparé après décodage des échappements, est
 // collecté — le verdict sera INVALID avec DUPLICATE_MEMBER quelle que
-// soit la suite. Le contenu est alors relu par JSON.parse (dernier
-// gagne, déterministe) uniquement pour produire un rapport riche ; il
-// ne peut plus jamais être VALID.
+// soit la suite. Le contenu est alors relu par le parseur itératif qui
+// tolère les doublons (dernier gagne, déterministe) uniquement pour
+// produire un rapport riche ; il ne peut plus jamais être VALID.
 function loadJson(path: string, duplicates?: string[]): unknown {
   let raw: string;
   try {
@@ -92,10 +93,11 @@ function loadJson(path: string, duplicates?: string[]): unknown {
   } catch (error) {
     if (error instanceof DuplicateMemberError) {
       duplicates?.push(`${path}: ${error.member}`);
-      // Le doublon a été rencontré avant la malformation : la relecture
-      // peut lever à son tour — refus d'usage, jamais d'erreur interne.
+      // Le doublon a été rencontré avant une éventuelle malformation ou
+      // profondeur excessive : la relecture tolère le doublon pour le
+      // rapport riche, mais conserve exactement les bornes strictes.
       try {
-        return JSON.parse(raw);
+        return parseJsonAllowingDuplicateMembers(raw);
       } catch (parseError) {
         const detail =
           parseError instanceof Error ? parseError.message : String(parseError);
@@ -163,50 +165,55 @@ export function runReportCli(args: string[]): void {
     }
 
     if (cli.json) {
-      process.stdout.write(`${JSON.stringify(result)}\n`);
+      writeOutputLine(JSON.stringify(result), true);
     } else {
-      process.stdout.write(
-        `report_id: ${escapeDisplay(result.report_id ?? "unknown")}\n`,
-      );
+      writeOutputLine(`report_id: ${result.report_id ?? "unknown"}`);
       if (result.verdict === "VALID") {
-        process.stdout.write("status: VALID\n");
+        writeOutputLine("status: VALID");
       } else if (result.verdict === "INVALID") {
-        process.stdout.write(`status: INVALID (${result.errors.join(", ")})\n`);
+        writeOutputLine(`status: INVALID (${result.errors.join(", ")})`);
       } else {
-        process.stdout.write(
-          `status: INCONCLUSIVE (${result.inconclusive.join(", ")})\n`,
+        writeOutputLine(
+          `status: INCONCLUSIVE (${result.inconclusive.join(", ")})`,
         );
       }
-      process.stdout.write(
-        `keys: ${cli.keys === undefined ? "embedded production keyset" : cli.keys}\n`,
+      writeOutputLine(
+        `keys: ${cli.keys === undefined ? "embedded production keyset" : cli.keys}`,
       );
       if (result.anchor.status !== "absent") {
-        process.stdout.write(`anchor: ${result.anchor.status}\n`);
-        process.stdout.write(
-          `anchor: merkle inclusion ${result.anchor.inclusion ? "OK" : "KO"}\n`,
+        // Le rapport PresenceBench n'a pas de signature de lot : l'ancre,
+        // hors contenu signé, n'est jamais authentifiée par ce mécanisme.
+        const anchorAuthMention = " (not authenticated)";
+        writeOutputLine(`anchor: ${result.anchor.status}${anchorAuthMention}`);
+        writeOutputLine(
+          `anchor: merkle inclusion ${result.anchor.inclusion ? "OK" : "KO"}${anchorAuthMention}`,
         );
         if (result.anchor.code === "ANCHOR_INVALID") {
-          process.stdout.write("anchor: ANCHOR_INVALID (anchor rejected)\n");
+          writeOutputLine(
+            `anchor: ANCHOR_INVALID (anchor rejected)${anchorAuthMention}`,
+          );
         }
         if (result.anchor.ots_matches_root === false) {
-          process.stdout.write("anchor: ots file does NOT attest this root\n");
+          writeOutputLine(
+            `anchor: ots file does NOT attest this root${anchorAuthMention}`,
+          );
         }
         if (result.anchor.ots_matches_root === null) {
-          process.stdout.write(
-            "anchor: no .ots file given; timestamping not verified\n",
+          writeOutputLine(
+            `anchor: no .ots file given; timestamping not verified${anchorAuthMention}`,
           );
         }
         if (result.anchor.bitcoin_block_height !== null) {
-          process.stdout.write(
-            `anchor: bitcoin block ${String(result.anchor.bitcoin_block_height)} (attested by the .ots file)\n`,
+          writeOutputLine(
+            `anchor: bitcoin block ${String(result.anchor.bitcoin_block_height)} (attested by the .ots file)${anchorAuthMention}`,
           );
         } else if (result.anchor.pending_calendars.length > 0) {
-          process.stdout.write(
-            `anchor: pending (${result.anchor.pending_calendars.map(escapeDisplay).join(", ")})\n`,
+          writeOutputLine(
+            `anchor: pending (${result.anchor.pending_calendars.join(", ")})${anchorAuthMention}`,
           );
         }
-        process.stdout.write(
-          "note: embedded attestation only; block confirmation is to be done with a node or an explorer\n",
+        writeOutputLine(
+          "note: embedded attestation only; block confirmation is to be done with a node or an explorer",
         );
       }
     }
@@ -217,13 +224,15 @@ export function runReportCli(args: string[]): void {
     const detail = error instanceof Error ? error.message : String(error);
     const message = usage ? detail : "internal error";
     if (process.argv.includes("--json")) {
-      process.stdout.write(
-        `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
+      writeOutputLine(
+        JSON.stringify({
+          error: { kind: usage ? "usage" : "internal", message },
+        }),
+        true,
       );
     } else {
-      process.stdout.write(
-        `${escapeDisplay(message)}\n${usage ? `${REPORT_USAGE}\n` : ""}`,
-      );
+      writeOutputLine(message);
+      if (usage) writeOutputLine(REPORT_USAGE);
     }
     process.exit(3);
   }

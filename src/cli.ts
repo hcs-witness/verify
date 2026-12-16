@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-import { escapeDisplay } from "./display.js";
 import {
   DuplicateMemberError,
+  parseJsonAllowingDuplicateMembers,
   parseStrictJson,
   StrictJsonError,
 } from "./strict-json.js";
 
+import { writeOutputLine } from "./output.js";
 import { runReportCli } from "./presencebench/report-cli.js";
 import {
   verifyDocument,
@@ -38,6 +39,10 @@ const USAGE =
   "[--block-header <hex|path.json>] [--block-header-origin <pinned|publication|export_snapshot>]";
 
 class UsageError extends Error {}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 interface CliArgs {
   proof: string;
@@ -219,7 +224,7 @@ function loadBlockHeader(value: string, integrity?: InputIntegrity): string {
     if (error instanceof DuplicateMemberError) {
       integrity?.duplicates.push(`block header: ${error.member}`);
       try {
-        loaded = JSON.parse(raw);
+        loaded = parseJsonAllowingDuplicateMembers(raw);
       } catch {
         throw new UsageError(
           "--block-header must be 160 hex chars or a file containing one",
@@ -237,7 +242,8 @@ function loadBlockHeader(value: string, integrity?: InputIntegrity): string {
   if (
     typeof loaded === "object" &&
     loaded !== null &&
-    typeof (loaded as { header?: unknown }).header === "string"
+    typeof (loaded as { header?: unknown }).header === "string" &&
+    /^[0-9a-fA-F]{160}$/.test((loaded as { header: string }).header)
   ) {
     return (loaded as { header: string }).header;
   }
@@ -254,9 +260,10 @@ interface InputIntegrity {
  * Lecture stricte (RFC 8785 impose I-JSON) : tout nom de membre en
  * double, comparé après décodage des échappements, est collecté — le
  * verdict sera INVALID avec DUPLICATE_MEMBER quelle que soit la suite.
- * Le contenu est alors relu par JSON.parse (dernier gagne,
- * déterministe) uniquement pour produire un rapport riche ; il ne peut
- * plus jamais être VALID.
+ * Le contenu est alors relu par un parseur itératif qui tolère les
+ * doublons (dernier gagne, déterministe) uniquement pour produire un
+ * rapport riche ; il ne peut plus jamais être VALID. La limite de
+ * profondeur reste celle du parseur strict.
  */
 function loadJson(path: string, integrity?: InputIntegrity): unknown {
   let raw: string;
@@ -271,10 +278,11 @@ function loadJson(path: string, integrity?: InputIntegrity): unknown {
   } catch (error) {
     if (error instanceof DuplicateMemberError) {
       integrity?.duplicates.push(`${path}: ${error.member}`);
-      // Le doublon a été rencontré avant la malformation : la relecture
-      // peut lever à son tour — refus d'usage, jamais d'erreur interne.
+      // Le doublon a été rencontré avant une éventuelle malformation ou
+      // profondeur excessive : la relecture tolère le doublon pour le
+      // rapport riche, mais conserve exactement les bornes strictes.
       try {
-        return JSON.parse(raw);
+        return parseJsonAllowingDuplicateMembers(raw);
       } catch (parseError) {
         const detail =
           parseError instanceof Error ? parseError.message : String(parseError);
@@ -425,6 +433,29 @@ if (process.argv.at(2) === "verify-report") {
       throw new UsageError("--envelope-only is only meaningful for v4 input");
     }
 
+    const attestations =
+      opts.attestations === undefined
+        ? undefined
+        : loadJson(opts.attestations, integrity);
+    if (attestations !== undefined && !Array.isArray(attestations)) {
+      throw new UsageError("--attestations must be a JSON array");
+    }
+    const bindingContext =
+      opts.action === undefined
+        ? undefined
+        : loadJson(opts.context ?? "", integrity);
+    if (bindingContext !== undefined && !isJsonObject(bindingContext)) {
+      throw new UsageError("--context must be a JSON object");
+    }
+    const binding: VerifyDocumentOptions["binding"] =
+      opts.action === undefined || bindingContext === undefined
+        ? undefined
+        : {
+            action: opts.action,
+            context: bindingContext,
+            displayText: opts.display ?? "",
+          };
+
     const verifyOpts: VerifyDocumentOptions = {
       ...(opts.now === undefined ? {} : { now: opts.now }),
       ...(opts.expectedKeysetSha256 === undefined
@@ -432,14 +463,7 @@ if (process.argv.at(2) === "verify-report") {
         : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
       ...(opts.envelopeOnly ? { envelopeOnly: true } : {}),
       ...(opts.requireAnchor ? { requireAnchor: true } : {}),
-      ...(opts.attestations === undefined
-        ? {}
-        : {
-            attestations: loadJson(
-              opts.attestations,
-              integrity,
-            ) as readonly unknown[],
-          }),
+      ...(attestations === undefined ? {} : { attestations }),
       ...(opts.anchorKeys === undefined
         ? {}
         : { anchorKeys: loadJson(opts.anchorKeys, integrity) }),
@@ -468,18 +492,7 @@ if (process.argv.at(2) === "verify-report") {
       ...(opts.anchorKeyOrigin === undefined
         ? {}
         : { anchorKeyOrigin: opts.anchorKeyOrigin }),
-      ...(opts.action === undefined
-        ? {}
-        : {
-            binding: {
-              action: opts.action,
-              context: loadJson(opts.context ?? "", integrity) as Record<
-                string,
-                unknown
-              >,
-              displayText: opts.display ?? "",
-            },
-          }),
+      ...(binding === undefined ? {} : { binding }),
     };
     const verificationReport = verifyDocument(document, keys, verifyOpts);
     let report = applyStatelessPolicy(document, verificationReport, opts);
@@ -487,6 +500,7 @@ if (process.argv.at(2) === "verify-report") {
       report = {
         ...report,
         verdict: "INVALID",
+        authentic: false,
         errors: [
           "DUPLICATE_MEMBER",
           ...report.errors.filter((e) => e !== "DUPLICATE_MEMBER"),
@@ -495,136 +509,141 @@ if (process.argv.at(2) === "verify-report") {
     }
 
     if (opts.json) {
-      process.stdout.write(`${JSON.stringify(report)}\n`);
+      writeOutputLine(JSON.stringify(report), true);
     } else {
-      process.stdout.write(
-        `proof_id: ${escapeDisplay(report.proof_id ?? "unknown")}\n`,
-      );
+      writeOutputLine(`proof_id: ${report.proof_id ?? "unknown"}`);
       const decisionTarget = policyTarget(document, report);
-      // La mention « (not authenticated) » suit les valeurs dès que
-      // l'authenticité affichée n'est pas « authentic » — le lecteur ne
-      // doit jamais croire vérifié ce qui ne l'est pas.
-      const authMention =
-        authenticityState(report) === "authentic" ? "" : " (not authenticated)";
+      // La mention « (not authenticated) » suit les valeurs dès que les
+      // signatures ne sont pas établies. ANCHOR_UNCONFIRMED laisse les
+      // signatures vérifiées : seule la confirmation publique du timestamp
+      // est encore pendante.
+      const authMention = report.authentic ? "" : " (not authenticated)";
       if (decisionTarget !== null) {
         if (typeof decisionTarget.topLevel.decision === "string") {
-          process.stdout.write(
-            `decision: ${escapeDisplay(decisionTarget.topLevel.decision)}${authMention}\n`,
+          writeOutputLine(
+            `decision: ${decisionTarget.topLevel.decision}${authMention}`,
           );
         }
         if (typeof decisionTarget.topLevel.action === "string") {
-          process.stdout.write(
-            `action: ${escapeDisplay(decisionTarget.topLevel.action)}${authMention}\n`,
+          writeOutputLine(
+            `action: ${decisionTarget.topLevel.action}${authMention}`,
           );
         }
       }
       if (report.verdict === "VALID") {
-        process.stdout.write("status: VALID\n");
+        writeOutputLine("status: VALID");
       } else if (report.verdict === "INVALID") {
-        process.stdout.write(
-          `status: INVALID (${report.errors.join(", ") || "see errors"})\n`,
+        writeOutputLine(
+          `status: INVALID (${report.errors.join(", ") || "see errors"})`,
         );
       } else {
-        process.stdout.write(
-          `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})\n`,
+        writeOutputLine(
+          `status: INCONCLUSIVE (${report.inconclusive.join(", ") || "incomplete"})`,
         );
       }
-      process.stdout.write(`authenticity: ${authenticityState(report)}\n`);
+      writeOutputLine(`authenticity: ${authenticityState(report)}`);
+      if (authenticityState(report) === "confirming") {
+        writeOutputLine(
+          "note: signatures verified, public timestamp not confirmed yet",
+        );
+      }
       if (report.errors.includes("UNSUPPORTED_VERSION")) {
-        process.stdout.write(
-          "note: document version too recent for this verifier - upgrade, never conclude forgery\n",
+        writeOutputLine(
+          "note: document version too recent for this verifier - upgrade, never conclude forgery",
         );
       }
       const closesAt = report.execution_window.closes_at;
-      process.stdout.write(
+      writeOutputLine(
         `execution_window: ${report.execution_window.state}${
           closesAt === null ? "" : ` (closes at ${closesAt})`
-        }\n`,
+        }`,
       );
       if (report.errors.length > 0 && report.verdict !== "INVALID") {
-        process.stdout.write(`errors: ${report.errors.join(", ")}\n`);
+        writeOutputLine(`errors: ${report.errors.join(", ")}`);
       }
       if (report.reasons.length > 0) {
-        process.stdout.write(`reasons: ${report.reasons.join(", ")}\n`);
+        writeOutputLine(`reasons: ${report.reasons.join(", ")}`);
       }
       if (report.errors.includes("PROOF_EXPIRED")) {
-        process.stdout.write(
-          "note: proof is EXPIRED (signature authenticity intact)\n",
+        writeOutputLine(
+          "note: proof is EXPIRED (signature authenticity intact)",
         );
       }
       if (report.input_kind !== "proof") {
-        process.stdout.write(`input: ${report.input_kind}\n`);
+        writeOutputLine(`input: ${report.input_kind}`);
       }
       if (report.envelope_only) {
-        process.stdout.write("scope: envelope-only - members not verified\n");
+        writeOutputLine("scope: envelope-only - members not verified");
       }
       if (report.members.checked) {
-        process.stdout.write(
-          `members: checked (${String(report.members.count)})\n`,
-        );
+        writeOutputLine(`members: checked (${String(report.members.count)})`);
       }
 
       // Bloc presence : affiché pour information, JAMAIS utilisé pour la
-      // validité cryptographique.
-      const presence = obj?.presence;
-      if (presence !== undefined && presence !== null) {
-        const p = presence as {
-          challenge?: { kind?: string; completed?: boolean };
-          flags?: string[];
-        };
-        const synced = (p.flags ?? []).includes("synced_passkey");
-        process.stdout.write(
-          `presence: measured, not yet rated (challenge: ${escapeDisplay(
-            p.challenge?.kind ?? "unknown",
-          )}${synced ? ", synced passkey" : ""})\n`,
+      // validité cryptographique, et seulement quand le schéma complet de
+      // la preuve est valide.
+      const presence =
+        report.input_kind === "proof" && isProof(document)
+          ? document.presence
+          : undefined;
+      if (presence !== undefined) {
+        const synced = presence.flags.includes("synced_passkey");
+        writeOutputLine(
+          `presence: measured, not yet rated (challenge: ${presence.challenge.kind}${synced ? ", synced passkey" : ""})`,
         );
       }
 
+      const batchAuthenticated = report.batch_signature.status === "verified";
+      const anchorAuthMention = batchAuthenticated
+        ? ""
+        : " (not authenticated)";
       if (report.anchor.status !== "absent") {
-        process.stdout.write(`anchor: ${report.anchor.status}\n`);
-        process.stdout.write(
-          `anchor: merkle inclusion ${report.anchor.inclusion ? "OK" : "KO"}\n`,
+        writeOutputLine(`anchor: ${report.anchor.status}${anchorAuthMention}`);
+        writeOutputLine(
+          `anchor: merkle inclusion ${report.anchor.inclusion ? "OK" : "KO"}${anchorAuthMention}`,
         );
         if (report.anchor.ots_matches_root === false) {
-          process.stdout.write("anchor: ots file does NOT attest this root\n");
+          writeOutputLine(
+            `anchor: ots file does NOT attest this root${anchorAuthMention}`,
+          );
         }
         if (report.anchor.bitcoin_block_height !== null) {
-          process.stdout.write(
-            `anchor: bitcoin block ${String(report.anchor.bitcoin_block_height)} (attested by the .ots file)\n`,
+          writeOutputLine(
+            `anchor: bitcoin block ${String(report.anchor.bitcoin_block_height)} (attested by the .ots file)${anchorAuthMention}`,
           );
         } else if (report.anchor.pending_calendars.length > 0) {
-          process.stdout.write(
-            `anchor: pending (${report.anchor.pending_calendars.map(escapeDisplay).join(", ")})\n`,
+          writeOutputLine(
+            `anchor: pending (${report.anchor.pending_calendars.join(", ")})${anchorAuthMention}`,
           );
         }
-        process.stdout.write(
-          "note: embedded attestation only; block confirmation is to be done with a node or an explorer\n",
+        writeOutputLine(
+          "note: embedded attestation only; block confirmation is to be done with a node or an explorer",
         );
       }
       if (report.binding.status !== "not_checked") {
-        process.stdout.write(
+        writeOutputLine(
           report.binding.status === "match"
-            ? "binding: OK\n"
-            : `binding: MISMATCH (${report.binding.errors.join(", ")})\n`,
+            ? "binding: OK"
+            : `binding: MISMATCH (${report.binding.errors.join(", ")})`,
         );
       }
       if (report.batch_signature.evaluated) {
         const bs = report.batch_signature;
-        process.stdout.write(`batch_signature: ${bs.status}\n`);
+        writeOutputLine(`batch_signature: ${bs.status}`);
         if (bs.batch_id !== null) {
-          process.stdout.write(
-            `batch_signature: batch ${escapeDisplay(bs.batch_id)}\n`,
+          writeOutputLine(
+            `batch_signature: batch ${bs.batch_id}${batchAuthenticated ? "" : " (not authenticated)"}`,
           );
         }
       }
-      process.stdout.write(
-        `keys: proof=${report.keys.proof_keyset_origin} anchor=${report.keys.anchor_keyset_origin} block_header=${report.keys.block_header_origin}\n`,
+      writeOutputLine(
+        `keys: proof=${report.keys.proof_keyset_origin} anchor=${report.keys.anchor_keyset_origin} block_header=${report.keys.block_header_origin}`,
       );
       if (report.keys.comparison !== "not_compared") {
-        process.stdout.write(`keys: comparison ${report.keys.comparison}\n`);
+        writeOutputLine(`keys: comparison ${report.keys.comparison}`);
       }
       for (const warning of report.warnings) {
-        process.stdout.write(`warning: ${escapeDisplay(warning)}\n`);
+        writeOutputLine(`warning: ${warning}`);
       }
     }
     process.exit(exitCode(report.verdict));
@@ -633,13 +652,15 @@ if (process.argv.at(2) === "verify-report") {
     const detail = error instanceof Error ? error.message : String(error);
     const message = usage ? detail : "internal error";
     if (process.argv.includes("--json")) {
-      process.stdout.write(
-        `${JSON.stringify({ error: { kind: usage ? "usage" : "internal", message } })}\n`,
+      writeOutputLine(
+        JSON.stringify({
+          error: { kind: usage ? "usage" : "internal", message },
+        }),
+        true,
       );
     } else {
-      process.stdout.write(
-        `${escapeDisplay(message)}\n${usage ? `${USAGE}\n` : ""}`,
-      );
+      writeOutputLine(message);
+      if (usage) writeOutputLine(USAGE);
     }
     process.exit(3);
   }

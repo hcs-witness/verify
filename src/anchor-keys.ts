@@ -1,6 +1,9 @@
+import { SLH_DSA_PUB_BYTES } from "./attestation.js";
+import { b64urlToBytes } from "./base64.js";
 import { checkSchema, type JsonSchema } from "./check.js";
 import { hasDuplicateKid } from "./keyset.js";
-import { canonicalBytes } from "./jcs.js";
+import { parseStrictRfc3339UtcOrNaN, RFC3339_UTC_PATTERN } from "./date.js";
+import { canonicalBytes, hasLoneSurrogate } from "./jcs.js";
 import { sha256 } from "./hash.js";
 
 /**
@@ -20,7 +23,7 @@ export const ANCHOR_KEYS_FORMAT_V1 = "hcs-witness-anchor-keys/v1";
 const b64url: JsonSchema = { type: "string", pattern: "^[A-Za-z0-9_-]+$" };
 const rfc3339Utc: JsonSchema = {
   type: "string",
-  pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$",
+  pattern: RFC3339_UTC_PATTERN,
 };
 
 const slhKey: JsonSchema = {
@@ -92,6 +95,10 @@ export interface AnchorKeyset {
 export function isAnchorKeyset(value: unknown): value is AnchorKeyset {
   return (
     checkSchema(anchorKeysetSchema, value) &&
+    !hasLoneSurrogate(value) &&
+    (value as AnchorKeyset).keys.every(
+      (key) => b64urlToBytes(key.pub)?.length === SLH_DSA_PUB_BYTES,
+    ) &&
     !hasDuplicateKid((value as AnchorKeyset).keys)
   );
 }
@@ -106,7 +113,7 @@ export function anchorKeysetSha256(keyset: unknown): string {
 }
 
 function parseTime(value: string): number {
-  return Date.parse(value);
+  return parseStrictRfc3339UtcOrNaN(value);
 }
 
 /**

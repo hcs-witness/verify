@@ -1,5 +1,41 @@
 import canonicalize from "canonicalize";
 
+function stringHasLoneSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      } else {
+        return true;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasLoneSurrogate(value: unknown): boolean {
+  const seen = new Set<object>();
+  const scan = (current: unknown): boolean => {
+    if (typeof current === "string") return stringHasLoneSurrogate(current);
+    if (typeof current !== "object" || current === null) return false;
+    if (seen.has(current)) return false;
+    seen.add(current);
+    try {
+      if (Array.isArray(current)) return current.some(scan);
+      return Object.entries(current).some(
+        ([key, member]) => stringHasLoneSurrogate(key) || scan(member),
+      );
+    } finally {
+      seen.delete(current);
+    }
+  };
+  return scan(value);
+}
+
 export class NonJsonValueError extends Error {
   constructor(path: string, reason: string) {
     super(`non-JSON value at ${path}: ${reason}`);
@@ -27,19 +63,8 @@ function assertJsonValue(
       // n'est pas un texte JSON canonisable, au même titre qu'un nombre
       // non fini. Sans ce rejet, la bibliothèque de canonisation lève
       // une erreur non typée qui échappe au traitement des vérificateurs.
-      const str: string = value;
-      for (let i = 0; i < str.length; i += 1) {
-        const code = str.charCodeAt(i);
-        if (code >= 0xd800 && code <= 0xdbff) {
-          const next = str.charCodeAt(i + 1);
-          if (next >= 0xdc00 && next <= 0xdfff) {
-            i += 1;
-          } else {
-            throw new NonJsonValueError(path, "lone surrogate");
-          }
-        } else if (code >= 0xdc00 && code <= 0xdfff) {
-          throw new NonJsonValueError(path, "lone surrogate");
-        }
+      if (stringHasLoneSurrogate(value)) {
+        throw new NonJsonValueError(path, "lone surrogate");
       }
       return;
     case "number":

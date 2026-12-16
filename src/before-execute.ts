@@ -1,4 +1,5 @@
 import type { Sha256Reference } from "./binding.js";
+import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import {
   verifyDocument,
   type DocumentErrorCode,
@@ -290,8 +291,8 @@ export async function verifyBeforeExecute(
     }
   }
 
-  const issuedMs = Date.parse(issuedAt);
-  const expiresMs = Date.parse(expiresAt);
+  const issuedMs = parseStrictRfc3339UtcOrNaN(issuedAt);
+  const expiresMs = parseStrictRfc3339UtcOrNaN(expiresAt);
   if (nowMs - issuedMs > expect.maxAgeSeconds * 1000) {
     codes.push("PROOF_TOO_OLD");
   }

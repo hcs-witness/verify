@@ -8,6 +8,13 @@ import { canonicalBytes } from "./jcs.js";
  * gateguard-platform ; ne pas la faire diverger.
  */
 export function proofFingerprint(document: unknown): string {
+  if (
+    typeof document !== "object" ||
+    document === null ||
+    Array.isArray(document)
+  ) {
+    throw new TypeError("proofFingerprint expects a proof object");
+  }
   const copy = { ...(document as Record<string, unknown>) };
   delete copy.anchor;
   return Buffer.from(sha256(canonicalBytes(copy))).toString("hex");
