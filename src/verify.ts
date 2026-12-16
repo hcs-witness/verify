@@ -3,6 +3,7 @@ import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 import { b64urlToBytes } from "./base64.js";
+import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { canonicalBytes } from "./jcs.js";
 import {
   isKeyset,
@@ -51,15 +52,15 @@ export interface VerifyOptions {
 }
 
 function parseTime(value: string): number {
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? Number.NaN : t;
+  return parseStrictRfc3339UtcOrNaN(value);
 }
 
 function keyCoversIssuance(key: KeysetKey, issuedMs: number): boolean {
   const nb = parseTime(key.not_before);
   if (Number.isNaN(nb) || issuedMs < nb) return false;
   const na = key.not_after === undefined ? undefined : parseTime(key.not_after);
-  return na === undefined || Number.isNaN(na) || issuedMs <= na;
+  if (na === undefined) return true;
+  return !Number.isNaN(na) && issuedMs <= na;
 }
 
 export function verifyProof(

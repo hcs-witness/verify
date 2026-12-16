@@ -167,9 +167,9 @@ status: VALID
 authenticity: authentic
 execution_window: closed (closes at 2026-01-15T10:05:00Z)
 presence: measured, not yet rated (challenge: numeric, synced passkey)
-anchor: confirmed
-anchor: merkle inclusion OK
-anchor: bitcoin block 915042 (attested by the .ots file)
+anchor: confirmed (not authenticated)
+anchor: merkle inclusion OK (not authenticated)
+anchor: bitcoin block 915042 (attested by the .ots file) (not authenticated)
 note: embedded attestation only; block confirmation is to be done with a node or an explorer
 ```
 
@@ -308,7 +308,11 @@ errors), modified content (signature mismatches, schema or coherence
 failures and bundle-member linkage failures), and action binding
 (`ACTION_MISMATCH`, `CONTEXT_MISMATCH`, `DISPLAY_MISMATCH`). Anchor
 failures are also authenticity failures once they are invalid or required
-and absent; a pending anchor alone is the confirmation state above.
+and absent; a pending anchor alone is the confirmation state above. In
+that state the `decision:` and `action:` lines do not carry
+`(not authenticated)`, because the ES256 and ML-DSA-65 signatures have
+been verified; the output adds `note: signatures verified, public
+timestamp not confirmed yet`.
 
 Example of an authentic proof whose execution window is closed:
 
@@ -487,9 +491,9 @@ $ hcs-witness-verify verify-report rapport.json --ots rapport.ots
 report_id: rpt_01JVEC0000000000000000001A
 status: VALID
 keys: embedded production keyset
-anchor: confirmed
-anchor: merkle inclusion OK
-anchor: bitcoin block 867000 (attested by the .ots file)
+anchor: confirmed (not authenticated)
+anchor: merkle inclusion OK (not authenticated)
+anchor: bitcoin block 867000 (attested by the .ots file) (not authenticated)
 note: embedded attestation only; block confirmation is to be done with a node or an explorer
 ```
 
@@ -592,7 +596,12 @@ prototype. The CLI already applies this strict reading to every file
 it loads - proof or bundle, keys, anchor keys, attestations, context,
 block header, comparison keysets and PresenceBench reports - and any
 duplicate makes the verdict `INVALID` with `DUPLICATE_MEMBER`, whatever
-the surviving content would have verified as.
+the surviving content would have verified as. When the CLI reparses such
+input to produce a rich invalid report, it does not call `JSON.parse`:
+the duplicate-tolerant reparse is iterative, keeps the last member only
+for display and verification diagnostics, and applies the same 128-level
+nesting limit. An input that crosses that limit is rejected cleanly,
+never as an internal error.
 
 Two further input-integrity rules, enforced in every keyset format
 (proof keys, anchor keys, PresenceBench report keys):
@@ -600,13 +609,41 @@ Two further input-integrity rules, enforced in every keyset format
 - a keyset carrying two entries with the same `kid` is `KEYSET_INVALID`
   (or `ANCHOR_KEYS_INVALID` for anchor keys) - first-match lookup would
   otherwise hide every later entry, including a `retired` one;
-- every value displayed in the text output passes through
-  `escapeDisplay` (exported), which escapes the Unicode categories Cc,
-  Cf, Zl, Zp and Cs - terminal escape sequences, bidi overrides,
-  zero-width characters and lone surrogates can never reach the
-  terminal. When the displayed authenticity is not `authentic`, the
-  `decision:` and `action:` lines carry the mention
-  `(not authenticated)`.
+- every text line emitted by either CLI passes through one output
+  function which applies `escapeDisplay` (exported) to the complete
+  line. Unicode categories Cc, Cf, Zl, Zp and Cs - terminal escape
+  sequences, bidi overrides, zero-width characters and lone surrogates -
+  can never reach the terminal. JSON output is serialized machine JSON,
+  with those same unsafe characters emitted only in escaped `\uXXXX`
+  form. The `decision:` and `action:` lines carry
+  `(not authenticated)` whenever the document signatures are not
+  established - signature, schema, key or `DUPLICATE_MEMBER` failures.
+  They do not carry it in the `confirming` state, where those signatures
+  are verified and only public timestamp confirmation is pending.
+
+Additional input-canonicality and honest-display rules:
+
+- RFC3339 UTC timestamps are real calendar timestamps, not merely
+  strings matching the shape: month, day-in-month (including leap
+  years), hour, minute and second are all range-checked in proofs,
+  keysets, anchor keysets, batch attestations and PresenceBench
+  reports. An impossible date makes the containing document invalid;
+  an undatable `expires_at` is never copied into
+  `execution_window.closes_at`, which is then `null`.
+- base64url decoding is canonical: non-zero trailing padding bits are
+  rejected, so several encodings cannot decode to the same signature
+  or key bytes. v4 signature values are constrained to base64url.
+- malformed optional input never becomes an internal error: a malformed
+  signed `presence` block makes the proof invalid and is not displayed;
+  lone UTF-16 surrogates in keysets, anchor keysets or attestations use
+  the normal document error codes; a SLH-DSA-SHA2-192s public key must
+  be exactly 48 bytes; malformed `--attestations`, `--context` and
+  `--block-header` inputs are usage errors (exit 3).
+- `DUPLICATE_MEMBER` is an authenticity failure in both text and JSON
+  output. `batch_id` and every `anchor:` line carry
+  `(not authenticated)` while the batch signature status is not
+  `verified`; PresenceBench reports have no batch-signature mechanism,
+  so their anchor lines always carry that mention.
 
 Lower-level exports remain available:
 
@@ -831,7 +868,10 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
 - Ancre : `confirmed` signifie seulement qu'une attestation Bitcoin est
   embarquée dans le `.ots`, sans preuve indépendante que le bloc est
   dans la chaîne principale ; confirmer avec un nœud, un explorateur ou
-  `ots verify`.
+  `ots verify`. Les lignes `anchor:` et `batch_id` portent
+  `(not authenticated)` tant que la signature de lot n'est pas
+  `verified` ; les rapports PresenceBench n'ont pas ce mécanisme, donc
+  leurs lignes d'ancrage la portent toujours.
 - Rapport JSON stable : `report_version: 1`, `verdict`,
   `input_kind`, `errors`, `inconclusive`, `members`, `anchor` et
   `binding` documentés dans la section anglaise.
@@ -856,6 +896,12 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   et les types TypeScript complets du document. Le contexte receveur de test
   des vecteurs (`receiver-context.json`) est marqué TEST ONLY et n'est
   jamais publié dans le paquet.
+- Durcissement 2.4.1 : sortie texte et JSON des deux CLI produite par
+  une écriture unique échappée, dates RFC3339 réellement validées,
+  base64url canonique, entrées malformées refusées sans erreur interne,
+  relecture après `DUPLICATE_MEMBER` bornée et itérative, et affichage
+  `confirming` exact : signatures vérifiées, timestamp public pas encore
+  confirmé.
 - Provenance : `npm audit signatures` + badge de provenance sur la page
   npm ; publication par trusted publishing OIDC depuis GitHub Actions,
   sans aucun jeton.

@@ -123,6 +123,12 @@ describe("CLI — signature de lot", () => {
     // indépendamment de la signature de lot — c'est le comportement voulu.
     expect(r.code).toBe(2);
     expect(r.out).toContain("batch_signature: verified");
+    expect(r.out).toContain("batch_signature: batch anb_cli\n");
+    expect(r.out).not.toContain(
+      "batch_signature: batch anb_cli (not authenticated)",
+    );
+    expect(r.out).toContain("anchor: pending\n");
+    expect(r.out).toContain("anchor: merkle inclusion OK\n");
     expect(r.out).toContain("keys: proof=undeclared anchor=undeclared");
   });
 

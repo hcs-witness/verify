@@ -90,6 +90,80 @@ describe("CLI - sortie authenticité et fenêtre ADR 0073", () => {
     expect(r.out).toContain("authenticity: confirming\n");
   });
 
+  it("confirming : decision et action sont authentifiées, avec note de timestamp", async () => {
+    const r = await runCliInProcess([
+      pendingAnchorProofPath(),
+      "--keys",
+      "test/vectors/keys-local.json",
+    ]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("authenticity: confirming\n");
+    expect(r.out).toContain("decision: approved\n");
+    expect(r.out).toContain("action: armoury.firearm.release\n");
+    expect(r.out).not.toContain("decision: approved (not authenticated)");
+    expect(r.out).not.toContain(
+      "action: armoury.firearm.release (not authenticated)",
+    );
+    expect(r.out).toContain(
+      "note: signatures verified, public timestamp not confirmed yet\n",
+    );
+  });
+
+  it("confirming ne masque pas DUPLICATE_MEMBER : mention conservée, pas de note", async () => {
+    const proof = JSON.parse(
+      readFileSync("test/vectors/proof-v2-anchored.json", "utf8"),
+    ) as { anchor?: { ots?: string } };
+    if (proof.anchor !== undefined) delete proof.anchor.ots;
+    const serialized = JSON.stringify(proof);
+    const tampered = serialized.replace(
+      '"decision":"approved"',
+      '"decision":"denied","decision":"approved"',
+    );
+    expect(tampered).not.toBe(serialized);
+    const dir = mkdtempSync(join(tmpdir(), "ggv-cli-dup-pending-"));
+    const proofPath = join(dir, "proof.json");
+    writeFileSync(proofPath, tampered);
+
+    const r = await runCliInProcess([
+      proofPath,
+      "--keys",
+      "test/vectors/keys-local.json",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("DUPLICATE_MEMBER");
+    expect(r.out).toContain("decision: approved (not authenticated)\n");
+    expect(r.out).toContain(
+      "action: armoury.firearm.release (not authenticated)\n",
+    );
+    expect(r.out).not.toContain(
+      "note: signatures verified, public timestamp not confirmed yet",
+    );
+  });
+
+  it("confirming ne masque pas une erreur de clé ou signature", async () => {
+    const keys = JSON.parse(
+      readFileSync("test/vectors/keys-local.json", "utf8"),
+    ) as { keys: { alg?: string }[] };
+    keys.keys = keys.keys.filter((key) => key.alg !== "ES256");
+    const dir = mkdtempSync(join(tmpdir(), "ggv-cli-key-pending-"));
+    const keysPath = join(dir, "keys.json");
+    writeFileSync(keysPath, JSON.stringify(keys));
+
+    const r = await runCliInProcess([
+      pendingAnchorProofPath(),
+      "--keys",
+      keysPath,
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("decision: approved (not authenticated)\n");
+    expect(r.out).toContain(
+      "action: armoury.firearm.release (not authenticated)\n",
+    );
+    expect(r.out).not.toContain(
+      "note: signatures verified, public timestamp not confirmed yet",
+    );
+  });
+
   it("affiche confirming même quand require-anchor en fait une erreur", async () => {
     const r = await runCliInProcess([
       pendingAnchorProofPath(),

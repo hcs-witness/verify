@@ -80,14 +80,12 @@ describe("verifyProof edge cases", () => {
     expect(verifyProof(proof, ks).valid).toBe(true);
   });
 
-  it("treats a regex-valid unparsable not_before as invalid window", () => {
+  it("rejects a regex-valid impossible not_before in the keyset", () => {
     const ks = JSON.parse(JSON.stringify(keyset)) as {
       keys: { not_before: string }[];
     };
     for (const k of ks.keys) k.not_before = "2026-13-01T00:00:00Z";
-    expect(verifyProof(proof, ks).errors).toContain(
-      "KEY_NOT_VALID_AT_ISSUANCE",
-    );
+    expect(verifyProof(proof, ks).errors).toContain("KEYSET_INVALID");
   });
 
   it("rejects a malformed keyset", () => {

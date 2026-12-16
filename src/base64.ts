@@ -44,9 +44,11 @@ export function b64urlToBytes(input: string): Uint8Array | null {
   }
   const tail = input.slice(fullGroups * 4);
   if (tail.length === 2) {
+    if ((rev(tail.charAt(1)) & 0x0f) !== 0) return null;
     const n = quad(tail.charAt(0), tail.charAt(1), "A", "A");
     bytes.push((n >> 16) & 0xff);
   } else if (tail.length === 3) {
+    if ((rev(tail.charAt(2)) & 0x03) !== 0) return null;
     const n = quad(tail.charAt(0), tail.charAt(1), tail.charAt(2), "A");
     bytes.push((n >> 16) & 0xff, (n >> 8) & 0xff);
   }

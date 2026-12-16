@@ -1,5 +1,5 @@
 import { checkSchema, type JsonSchema } from "../check.js";
-import { canonicalBytes } from "../jcs.js";
+import { canonicalBytes, hasLoneSurrogate } from "../jcs.js";
 import { hasDuplicateKid, type Keyset } from "../keyset.js";
 
 import type { PresenceBenchReport } from "./report-types.js";
@@ -51,6 +51,7 @@ export function isPresenceBenchReport(
 export function isPresenceBenchKeyset(value: unknown): value is Keyset {
   return (
     checkSchema(presenceBenchKeysetSchema, value) &&
+    !hasLoneSurrogate(value) &&
     !hasDuplicateKid((value as Keyset).keys)
   );
 }

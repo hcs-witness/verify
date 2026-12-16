@@ -1,4 +1,5 @@
 import { checkSchema, type JsonSchema } from "./check.js";
+import { RFC3339_UTC_PATTERN } from "./date.js";
 import { canonicalBytes } from "./jcs.js";
 
 const ULID_CHARS = "[0-9A-HJKMNP-TV-Z]{26}";
@@ -12,7 +13,7 @@ const hex64: JsonSchema = { type: "string", pattern: "^[0-9a-f]{64}$" };
 const b64url: JsonSchema = { type: "string", pattern: "^[A-Za-z0-9_-]+$" };
 const rfc3339Utc: JsonSchema = {
   type: "string",
-  pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$",
+  pattern: RFC3339_UTC_PATTERN,
 };
 const uuid: JsonSchema = {
   type: "string",
@@ -354,7 +355,7 @@ const signatureV4Schema: JsonSchema = {
   additionalProperties: false,
   properties: {
     kid: { type: "string", minLength: 1 },
-    value: { type: "string", minLength: 1 },
+    value: b64url,
   },
 };
 

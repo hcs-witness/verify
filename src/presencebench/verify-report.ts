@@ -3,6 +3,7 @@ import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 
 import { b64urlToBytes } from "../base64.js";
+import { parseStrictRfc3339UtcOrNaN } from "../date.js";
 import { NonJsonValueError } from "../jcs.js";
 import {
   keysetSha256,
@@ -108,8 +109,7 @@ export interface VerifyReportOptions {
 }
 
 function parseTime(value: string): number {
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? Number.NaN : t;
+  return parseStrictRfc3339UtcOrNaN(value);
 }
 
 /**
@@ -125,7 +125,7 @@ function keyCoversIssuance(
   if (Number.isNaN(nb) || issuedMs < nb) return false;
   if (key.status === "retired" && key.not_after === undefined) return false;
   const na = key.not_after === undefined ? undefined : parseTime(key.not_after);
-  if (na !== undefined && !Number.isNaN(na) && issuedMs > na) return false;
+  if (na !== undefined && (Number.isNaN(na) || issuedMs > na)) return false;
   return true;
 }
 

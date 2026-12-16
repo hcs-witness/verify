@@ -1,3 +1,5 @@
+import { parseStrictRfc3339Utc } from "./date.js";
+
 export type ExecutionWindowStatus = "open" | "closed";
 
 export interface VerificationExecutionWindow {
@@ -20,15 +22,11 @@ export function executionWindowReport(
 ): VerificationExecutionWindow {
   const rawExpiresAt = isObject(document) ? document.expires_at : undefined;
   const expiresAt = typeof rawExpiresAt === "string" ? rawExpiresAt : null;
-  const closesAt = expiresAt;
-  const closesMs = closesAt === null ? Number.NaN : Date.parse(closesAt);
-  const open =
-    closesAt !== null &&
-    !Number.isNaN(closesMs) &&
-    referenceTime.getTime() <= closesMs;
+  const closesMs = expiresAt === null ? null : parseStrictRfc3339Utc(expiresAt);
+  const open = closesMs !== null && referenceTime.getTime() <= closesMs;
   return {
     state: open ? "open" : "closed",
-    closes_at: closesAt,
+    closes_at: closesMs === null ? null : expiresAt,
   };
 }
 

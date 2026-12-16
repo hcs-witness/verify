@@ -209,14 +209,14 @@ describe("ADR 0073 - fenêtre d'exécution", () => {
     });
   });
 
-  it("expires_at non datable : fenêtre fermée par précaution, valeur brute conservée", () => {
+  it("expires_at non datable : fenêtre fermée par précaution, valeur non affichable masquée", () => {
     const report = verifyDocument({ expires_at: "not-a-date" }, keyset, {
       now: OPEN_AT,
     });
     expect(report.verdict).toBe("INVALID");
     expect(report.execution_window).toEqual({
       state: "closed",
-      closes_at: "not-a-date",
+      closes_at: null,
     });
   });
 });

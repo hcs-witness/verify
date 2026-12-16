@@ -224,27 +224,27 @@ describe("verifyReport - fenêtre de validité des clés", () => {
     expect(r.verdict).toBe("VALID");
   });
 
-  it("not_after non analysable est traité comme sans restriction", () => {
+  it("not_after impossible invalide le jeu de clés", () => {
     const ks = mutate((key) => {
       key.not_after = "2026-13-45T99:99:99Z";
     });
     const r = verifyReport(validReport(), ks);
-    expect(r.errors).not.toContain("KEY_NOT_VALID_AT_ISSUANCE");
+    expect(r.errors).toContain("KEYSET_INVALID");
   });
 
-  it("not_before non analysable ne couvre pas issued_at", () => {
+  it("not_before impossible invalide le jeu de clés", () => {
     const ks = mutate((key) => {
       key.not_before = "2026-13-45T99:99:99Z";
     });
     const r = verifyReport(validReport(), ks);
-    expect(r.errors).toContain("KEY_NOT_VALID_AT_ISSUANCE");
+    expect(r.errors).toContain("KEYSET_INVALID");
   });
 
-  it("issued_at non analysable : pas de contrôle de fenêtre, signatures valides", () => {
+  it("issued_at impossible invalide le rapport", () => {
     const report = validReport();
     report.issued_at = "2026-13-45T99:99:99Z";
     const r = verifyReport(report, receiverContext.keyset);
-    expect(r.errors).not.toContain("KEY_NOT_VALID_AT_ISSUANCE");
+    expect(r.errors).toContain("SCHEMA_INVALID");
   });
 });
 

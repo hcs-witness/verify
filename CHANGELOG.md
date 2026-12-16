@@ -4,6 +4,107 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.4.1] - 2026-12-16
+
+### Security
+
+**Avis de sécurité - les versions 2.4.0 et antérieures peuvent être
+manipulées par des entrées hostiles ou accepter des formes non
+canoniques.** Les preuves et exports émis par la plateforme HCS Witness
+respectent les formes canoniques et des dates réelles ; le risque
+concerne les documents, clés, attestations, rapports ou paramètres
+modifiés en transit ou d'origine incertaine. Tout verdict `VALID`
+obtenu par une version antérieure sur de tels fichiers doit être
+revérifié avec cette version.
+
+Versions concernées, vérifiées dans l'historique Git et les tags :
+
+- **1.0.0 à 2.4.0** : injection de contrôles de terminal par la sortie
+  texte de la commande principale ; dates RFC3339 seulement syntaxiques,
+  avec les `NaN` de `Date.parse` acceptés comme absence de borne dans
+  les preuves et fenêtres de clés ; bits de fin non nuls acceptés en
+  base64url ; champs obligatoires hérités du prototype acceptés ;
+  bloc `presence` malformé capable de produire une erreur interne du CLI.
+- **2.0.0 à 2.4.0** : valeur de signature v4 non contrainte au format
+  base64url ; `proofFingerprint` acceptait `null`, les tableaux et les
+  scalaires au lieu de refuser une entrée qui n'est pas un objet.
+- **2.2.0 à 2.4.0** : `execution_window.closes_at` copiait une date
+  indatable ou hostile au lieu de la masquer ; la sortie
+  `verify-report` n'était pas couverte par une écriture terminal
+  systématiquement échappée ; les fenêtres de clés des rapports
+  PresenceBench acceptaient un `not_after` indatable ; les lignes
+  d'ancrage des rapports PresenceBench ne signalaient pas l'absence
+  d'authentification par signature de lot.
+- **2.3.0 à 2.4.0** : dates indatables dans les attestations de lot,
+  clés d'ancrage et périodes de signature ; clé publique
+  SLH-DSA-SHA2-192s de mauvaise longueur acceptée ; objet
+  `--block-header` sans validation hexadécimale stricte ; `batch_id` et
+  lignes d'ancrage affichés sans mention d'authentification tant que la
+  signature de lot n'était pas `verified`.
+- **2.4.0** : un fichier refusé avec `DUPLICATE_MEMBER` gardait
+  `authentic: true` dans le rapport machine et `authenticity: authentic`
+  dans la sortie texte ; la relecture de secours après doublon utilisait
+  `JSON.parse`, contournait la borne de 128 niveaux et pouvait finir en
+  erreur interne ; l'état `confirming` marquait à tort `decision:` et
+  `action:` comme non authentifiés alors que leurs signatures étaient
+  vérifiées. Le défaut d'ambiguïté JSON lui-même concernait les versions
+  antérieures et a été corrigé en 2.4.0 ; les présents correctifs
+  concernent la borne de relecture et l'honnêteté de l'affichage.
+
+Corrections :
+
+- toute la sortie des deux CLI passe par une fonction d'écriture
+  unique : lignes texte échappées par `escapeDisplay`, sortie JSON
+  sérialisée puis débarrassée des caractères Cc/Cf/Zl/Zp/Cs bruts ; il
+  ne reste aucun `process.stdout.write` direct dans `cli.ts` ni dans
+  `presencebench/report-cli.ts` ;
+- `execution_window.closes_at` vaut `null` quand `expires_at` n'est pas
+  une date RFC3339 UTC réelle ;
+- validation stricte partagée des dates RFC3339 UTC : mois 01-12, jour
+  réel du mois avec années bissextiles, heure 00-23, minute et seconde
+  00-59 ; une date impossible est rejetée avec les codes existants du
+  document concerné (`SCHEMA_INVALID`, `KEYSET_INVALID` ou
+  `ANCHOR_KEYS_INVALID`), et les contrôles de fenêtre refusent
+  désormais tout `NaN` au lieu de l'assimiler à une absence de borne ;
+- décodage base64url canonique : les bits de fin non nuls sont refusés,
+  ce qui supprime les encodages multiples d'une même signature ou clé ;
+  la valeur de signature v4 est contrainte au charset base64url ;
+- les champs obligatoires du validateur de schéma interne exigent une
+  propriété propre (`Object.hasOwn`) ;
+- entrées malformées sans erreur interne : bloc `presence` affiché
+  seulement si le schéma est valide, demi-paires UTF-16 isolées rejetées
+  dans les clés, clés d'ancrage et attestations, clé publique SLH-DSA
+  strictement de 48 octets, `--attestations` exigé en tableau,
+  `--context` en objet, objet `--block-header` limité à 160 caractères
+  hexadécimaux, et `proofFingerprint` lève `TypeError` pour `null`, un
+  tableau ou une valeur simple ;
+- affichage honnête : `DUPLICATE_MEMBER` force `authentic: false` et
+  `authenticity: not_authentic` ; les lignes `batch_id` et `anchor`
+  portent `(not authenticated)` tant que `batch_signature.status` n'est
+  pas `verified` - toujours pour les rapports PresenceBench, qui n'ont
+  pas de signature de lot ;
+- la relecture nécessaire à un rapport riche après `DUPLICATE_MEMBER`
+  n'utilise plus `JSON.parse` : un parcours itératif applique la même
+  borne de 128 niveaux, refuse proprement les entrées trop profondes et
+  ne peut plus transformer cette relecture en erreur interne ;
+- quand la seule réserve d'authenticité est `ANCHOR_UNCONFIRMED`
+  (`authenticity: confirming`), `decision:` et `action:` ne portent plus
+  `(not authenticated)`, car les signatures ES256 et ML-DSA-65 sont
+  vérifiées ; la sortie ajoute la ligne exacte
+  `note: signatures verified, public timestamp not confirmed yet`.
+  La mention `(not authenticated)` reste attachée aux erreurs de
+  signature, de schéma, de clé et à `DUPLICATE_MEMBER`.
+
+### Non-régression
+
+Toutes les preuves et tous les vecteurs valides gardent leur verdict ;
+la suite complète passe avec les vecteurs v1 à v4, bundles, attestations
+et rapports PresenceBench. L'option `--max-age` est inchangée : elle
+reste un filtre sans état de fraîcheur de niveau supérieur, sans
+anti-rejeu, comme documenté. Les documents structurellement invalides
+peuvent maintenant être refusés plus tôt avec le code de validation du
+format concerné.
+
 ## [2.4.0] - 2026-12-16
 
 ### Sécurité

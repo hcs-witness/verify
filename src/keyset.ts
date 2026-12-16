@@ -1,11 +1,12 @@
 import { checkSchema, type JsonSchema } from "./check.js";
+import { RFC3339_UTC_PATTERN } from "./date.js";
 import { sha256 } from "./hash.js";
-import { canonicalBytes } from "./jcs.js";
+import { canonicalBytes, hasLoneSurrogate } from "./jcs.js";
 
 const b64url: JsonSchema = { type: "string", pattern: "^[A-Za-z0-9_-]+$" };
 const rfc3339Utc: JsonSchema = {
   type: "string",
-  pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$",
+  pattern: RFC3339_UTC_PATTERN,
 };
 
 const keyBase = {
@@ -109,7 +110,9 @@ export function hasDuplicateKid(keys: readonly { kid: string }[]): boolean {
 
 export function isKeyset(value: unknown): value is Keyset {
   return (
-    checkSchema(keysetSchema, value) && !hasDuplicateKid((value as Keyset).keys)
+    checkSchema(keysetSchema, value) &&
+    !hasLoneSurrogate(value) &&
+    !hasDuplicateKid((value as Keyset).keys)
   );
 }
 
