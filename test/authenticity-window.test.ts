@@ -358,14 +358,17 @@ describe("ADR 0073 - enveloppes et bundles v4", () => {
     expect(report.execution_window.state).toBe("closed");
   });
 
-  it("membre seul expiré : MEMBER_PROOF_INVALID reste inchangé mais authentic reste true", () => {
+  it("membre seul expiré : MEMBER_PROOF_INVALID reste inchangé, authentic true et fenêtre close à sa date", () => {
     const bundle = makeBundle("2026-06-01T00:15:00Z");
     const report = verifyDocument(bundle, keyset, { now: OPEN_AT });
     expect(report.verdict).toBe("INVALID");
     expect(report.errors).toContain("MEMBER_PROOF_INVALID");
     expect(report.errors).not.toContain("PROOF_EXPIRED");
     expect(report.authentic).toBe(true);
-    expect(report.execution_window.state).toBe("open");
+    expect(report.execution_window).toEqual({
+      state: "closed",
+      closes_at: "2026-06-01T00:15:00Z",
+    });
   });
 
   it("membre dont la signature est invalide : authentic false", () => {

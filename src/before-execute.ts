@@ -1,5 +1,6 @@
 import type { Sha256Reference } from "./binding.js";
 import { parseStrictRfc3339UtcOrNaN } from "./date.js";
+import { assertValidNow } from "./input-validation.js";
 import {
   verifyDocument,
   type DocumentErrorCode,
@@ -140,10 +141,8 @@ function validateOptions(opts: VerifyBeforeExecuteOptions): {
   ) {
     throw new TypeError("replay.consumeOnce must be a function");
   }
+  assertValidNow(opts.now, "verifyBeforeExecute");
   const now = opts.now ?? new Date();
-  if (Number.isNaN(now.getTime())) {
-    throw new TypeError("now must be a valid Date");
-  }
   const clockSkewSeconds = opts.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
   if (
     !Number.isFinite(clockSkewSeconds) ||

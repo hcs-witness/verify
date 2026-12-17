@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import {
   bytesToB64url,
   checkBatchAttestation,
+  merkleLeafHash,
+  merkleRoot,
+  signedPayload,
   targetFromBits,
   verifyAnchor,
   verifyBatchSignature,
@@ -14,6 +17,7 @@ import {
   type Proof,
 } from "../src/index.js";
 import { runCli } from "./helpers/security-cli.js";
+import { hex, makeSlhKey, signAttestation } from "./helpers/slh.js";
 
 const vector = JSON.parse(
   readFileSync("test/vectors/proof-v1-valid.json", "utf8"),
@@ -97,35 +101,49 @@ describe("sécurité 2.4.2 — fail closed", () => {
     );
   });
 
-  it("verifyBatchSignature : clé SLH-DSA de mauvaise longueur invalide sans exception", () => {
-    const attestation = structuredClone(slhAttestation);
-    const doc = structuredClone(vector) as unknown as Record<string, unknown>;
-    const keys: AnchorKeyset = {
-      format: "hcs-witness-anchor-keys/v1",
-      keys: [
-        {
-          kty: "AKP",
-          alg: "SLH-DSA-SHA2-192s",
-          pub: bytesToB64url(new Uint8Array(47)),
-          use: "sig",
-          kid: attestation.sig.kid,
-          status: "active",
-          not_before: "2026-01-01T00:00:00Z",
-        },
-      ],
-      signing_periods: [{ start: "2026-01-01T00:00:00Z" }],
-    };
-    doc.anchor = {
-      batch_id: attestation.batch_id,
-      merkle_root: attestation.merkle_root,
-      leaf_index: 0,
-      leaf_count: 1,
-      path: [],
-    };
-    const result = verifyBatchSignature(doc, [attestation], keys);
-    expect(result.status).toBe("invalid");
-    expect(result.detail).toBe("slh_key_malformed");
-  });
+  it(
+    "verifyBatchSignature : clé SLH-DSA de mauvaise longueur invalide sans exception",
+    { timeout: 60_000 },
+    () => {
+      const slhKey = makeSlhKey();
+      const doc = structuredClone(vector) as unknown as Record<string, unknown>;
+      delete doc.anchor;
+      const leaf = merkleLeafHash(
+        signedPayload(doc as unknown as Parameters<typeof signedPayload>[0]),
+      );
+      const merkleRootHex = hex(merkleRoot([leaf]));
+      const attestation = signAttestation(slhKey, {
+        batch_id: "anb_fail_closed_key",
+        merkle_root: merkleRootHex,
+        created_at: "2026-01-01T00:00:00Z",
+      });
+      const keys: AnchorKeyset = {
+        format: "hcs-witness-anchor-keys/v1",
+        keys: [
+          {
+            kty: "AKP",
+            alg: "SLH-DSA-SHA2-192s",
+            pub: bytesToB64url(new Uint8Array(47)),
+            use: "sig",
+            kid: attestation.sig.kid,
+            status: "active",
+            not_before: "2026-01-01T00:00:00Z",
+          },
+        ],
+        signing_periods: [{ start: "2026-01-01T00:00:00Z" }],
+      };
+      doc.anchor = {
+        batch_id: attestation.batch_id,
+        merkle_root: merkleRootHex,
+        leaf_index: 0,
+        leaf_count: 1,
+        path: [],
+      };
+      const result = verifyBatchSignature(doc, [attestation], keys);
+      expect(result.status).toBe("invalid");
+      expect(result.detail).toBe("slh_key_malformed");
+    },
+  );
 
   it("verifyDocument : options publiques malformées = TypeError claire", () => {
     const keys = JSON.parse(

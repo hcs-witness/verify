@@ -126,7 +126,14 @@ export function inSigningPeriod(
   periods: readonly SigningPeriod[],
   timeMs: number,
 ): boolean {
-  return periods.some((period) => {
+  if (!Array.isArray(periods)) {
+    throw new TypeError("inSigningPeriod: periods must be an array");
+  }
+  if (typeof timeMs !== "number" || !Number.isFinite(timeMs)) {
+    throw new TypeError("inSigningPeriod: timeMs must be a finite number");
+  }
+  const periodList: readonly SigningPeriod[] = periods;
+  return periodList.some((period) => {
     const start = parseTime(period.start);
     if (Number.isNaN(start) || timeMs < start) {
       return false;

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { canonicalBytes, verifyDocument } from "../../src/index.js";
+import { linkageKeyset, makeLinkageBundle } from "./v4-linkage.js";
 
 type JsonObject = Record<string, unknown>;
 type PathSegment = string | number;
@@ -404,6 +405,15 @@ const keysV4 = readJson("test/vectors/v4/keys-v4-test.json");
 const approvedBundle = readJson("test/vectors/v4/valid-approved-2of2.json");
 const deniedBundle = readJson("test/vectors/v4/valid-denied-single.json");
 const orgBundle = readJson("test/vectors/v4/valid-org-identity-2of2.json");
+const memberWindowBundle = makeLinkageBundle({
+  memberSpecs: [
+    {
+      issuedAt: "2026-12-01T10:00:00.000Z",
+      expiresAt: "2026-12-01T10:30:00.000Z",
+    },
+    {},
+  ],
+});
 
 function envelopeOf(bundle: unknown): unknown {
   return isObject(bundle) ? bundle.envelope : undefined;
@@ -422,6 +432,12 @@ function criticalPathsOf(document: unknown): readonly Path[] {
       ["envelope", "v"],
       ["envelope", "sig"],
       ["envelope", "approvals"],
+      ["envelope", "issued_at"],
+      ["envelope", "expires_at"],
+      ["members", 0, "issued_at"],
+      ["members", 0, "expires_at"],
+      ["members", 1, "issued_at"],
+      ["members", 1, "expires_at"],
     ]);
   }
   return existingPaths(document, [
@@ -431,6 +447,8 @@ function criticalPathsOf(document: unknown): readonly Path[] {
     ["sig"],
     ["approvals"],
     ["proof_id"],
+    ["issued_at"],
+    ["expires_at"],
   ]);
 }
 
@@ -480,6 +498,12 @@ const sources: readonly MutationSource[] = [
     keysV4,
     "2026-12-01T10:30:00.000Z",
   ),
+  makeSource(
+    "v4-bundle-member-window",
+    memberWindowBundle,
+    linkageKeyset,
+    "2026-12-01T10:15:00.000Z",
+  ),
 ];
 
 const MUTATION_SHARDS = 8;
@@ -490,7 +514,7 @@ if (MUTATION_SHARDS * SHARD_ITERATIONS < REQUIRED_MUTATION_ITERATIONS) {
 }
 
 export function defineMutationShardTest(shardIndex: number): void {
-  describe(`sécurité 2.4.2 — déformation permanente, shard ${String(shardIndex)}`, () => {
+  describe(`sécurité 2.4.2/2.4.3 — déformation permanente, shard ${String(shardIndex)}`, () => {
     it(
       "2 500 documents mutés à graine fixe : aucune exception ni verdict favorable sur contenu signé modifié",
       { timeout: 60_000 },

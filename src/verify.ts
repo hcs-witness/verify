@@ -5,6 +5,7 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { b64urlToBytes } from "./base64.js";
 import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { pushErrorOnce } from "./error-utils.js";
+import { assertValidNow } from "./input-validation.js";
 import { canonicalBytes } from "./jcs.js";
 import {
   isKeyset,
@@ -69,6 +70,7 @@ export function verifyProof(
   keyset: unknown,
   opts?: VerifyOptions,
 ): VerifyResult {
+  assertValidNow(opts?.now, "verifyProof");
   const errors: VerifyErrorCode[] = [];
   const reasons: string[] = [];
   const fail = (codes: VerifyErrorCode[]): VerifyResult => ({

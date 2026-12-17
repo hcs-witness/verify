@@ -125,7 +125,10 @@ export function checkBatchAttestation(
   if (!isBatchAttestation(attestation)) {
     return { verdict: "schema_invalid", schemaValid: false };
   }
-  if (publicKey.length !== SLH_DSA_PUB_BYTES) {
+  if (
+    !(publicKey instanceof Uint8Array) ||
+    publicKey.length !== SLH_DSA_PUB_BYTES
+  ) {
     return { verdict: "key_malformed", schemaValid: true };
   }
   const sigBytes = b64urlToBytes(attestation.sig.value);

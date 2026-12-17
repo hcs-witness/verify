@@ -98,9 +98,21 @@ carry alongside the proofs. Verification is offline and self-contained.
 
 - `--attestations <file>`: JSON array of batch attestation documents.
   Any attestation whose `batch_id` matches the anchor of the document
-  (or of a bundle member) is fully verified: schema, key, inclusion and
-  signature. An invalid attestation makes the document `INVALID` with
-  `BATCH_SIG_INVALID`.
+  (or of a bundle member) is fully verified: schema, key, inclusion,
+  signature and date coherence. Its `created_at` may precede the
+  document's signed `issued_at` by at most
+  `ATTESTATION_PREDATES_DOCUMENT_TOLERANCE_MS` (60 seconds); exactly 60
+  seconds is accepted, while a larger predating is `INVALID` with
+  `BATCH_SIG_INVALID` and detail `attestation_predates_document`. A
+  `created_at` later than `issued_at` by more than the grace period adds
+  the non-invalidating warning `BATCH_SIG_LATE` in every mode. An invalid
+  attestation makes the document `INVALID` with `BATCH_SIG_INVALID`.
+  `verified` additionally requires the document itself to be a leaf included
+  in the attested Merkle tree: a valid signature on the batch root never
+  authenticates a rewritten document that merely kept the anchor metadata.
+  Failed inclusion is `invalid` with detail `document_not_in_batch`, while a
+  pending anchor whose inclusion is true can still have a verified batch
+  signature.
 - `--anchor-keys <file>`: the anchor signing keyset
   (`hcs-witness-anchor-keys/v1`), published separately from the proof
   keyset - never inside `/.well-known/hcs-witness-keys.json`, which
@@ -114,8 +126,10 @@ carry alongside the proofs. Verification is offline and self-contained.
   proof without any anchor fails with `BATCH_SIG_REQUIRED` as well.
   Outside signing periods, the proof must carry a confirmed OTS anchor
   in a Bitcoin block whose time is coherent with the signed timestamp
-  (±tolerances), otherwise `INVALID` with `OTS_INCOHERENT`. Strict mode
-  also requires key trust (see below).
+  (±tolerances), otherwise `INVALID` with `OTS_INCOHERENT`. A valid
+  attestation authenticates the batch signature itself but never exempts
+  an out-of-period proof from this strict anchor check. Strict mode also
+  requires key trust (see below).
 - `--grace-hours <n>`: grace period before absence of an attestation
   becomes an anomaly (default 24). Within the period the status is
   informational `pending`; beyond it and outside strict mode the report
@@ -152,7 +166,11 @@ carry alongside the proofs. Verification is offline and self-contained.
 
 A proof whose batch is not yet signed, or whose batch predates the
 signing periods, remains exactly as valid as before: batch signatures
-are never retroactive.
+are never retroactive. Signing periods and key validity are deliberately
+distinct rules: `signing_periods` states when an attestation is required,
+while `not_before` and `not_after` state when the key itself is valid.
+Outside strict mode, a valid attestation for an out-of-period document
+therefore remains `verified`, with `inPeriod: false` in the report.
 
 Exit codes:
 
@@ -248,8 +266,11 @@ Field semantics:
   authenticity error.
 - `execution_window.state`: `open` when the reference time is not after
   the signed expiry instant, otherwise `closed`. `execution_window.closes_at`
-  is the signed `expires_at` value of the proof or v4 envelope; it is `null`
-  only when no such value can be read from malformed input.
+  is the signed `expires_at` value of the proof, of the v4 envelope, or -
+  for a v4 bundle whose members are checked - the earliest signed
+  `expires_at` among the envelope and its members. It is `null` when a
+  date needed for that window cannot be read; an unreadable date never
+  opens the window.
 - `members.checked` and `members.count`: whether the member chain was
   checked, and how many member entries were examined.
 - `anchor.status`: `absent`, `invalid`, `pending` or `confirmed` for the
@@ -290,9 +311,11 @@ unchanged; only `authentic` and `execution_window` are added.
 Without `--now` or `opts.now`, the historical expiry check is still not
 part of the verdict, but `execution_window` is evaluated at the current
 clock. Pin the time explicitly when a deterministic report is required.
-For a v4 bundle, the window is the envelope window. A member proof that
-is expired only does not make the bundle non-authentic, although the
-historical aggregate `MEMBER_PROOF_INVALID` is preserved unchanged.
+For a v4 bundle whose members are checked, the window closes at the
+earliest real expiry instant among the envelope and the members; an
+envelope-only verification keeps the envelope window. A member proof
+that is expired only does not make the bundle non-authentic, although
+the historical aggregate `MEMBER_PROOF_INVALID` is preserved unchanged.
 
 The proof format itself is unchanged: no execution-window duration field
 is added to v1-v4 schemas. Platform-side rules may choose a duration for
@@ -651,7 +674,16 @@ Additional input-canonicality and honest-display rules:
   an invalid `now`, a non-array `attestations` option or a malformed
   `binding`, while `checkBatchAttestation` and `verifyBatchSignature`
   return invalid verification results for a wrong-length SLH-DSA key
-  instead of throwing.
+  instead of throwing. Since 2.4.3 every public verification entry point
+  that accepts a reference time rejects a missing-type or invalid `now`
+  with a uniform `TypeError` message:
+  `<function>: now must be a valid Date`. Batch-signature durations
+  (`graceMs`, `otsPastToleranceMs`, `otsFutureToleranceMs`, and
+  `batchSigGraceMs` in `verifyDocument`) must be finite non-negative
+  numbers, and `attestations` must be an array. `NaN` can never disable
+  an expiry, grace or tolerance rule. `verifyMerkleInclusion` also fails
+  closed with `false` when `leaf`, `root`, `path` or a path element is
+  not a `Uint8Array`, instead of accepting type confusion or throwing.
 - `DUPLICATE_MEMBER` is an authenticity failure in both text and JSON
   output. `batch_id` and every `anchor:` line carry
   `(not authenticated)` while the batch signature status is not
@@ -669,10 +701,14 @@ Lower-level exports remain available:
   requires `tenant_id`, `decision` and `approval_id` to be present and
   coherent: each member tenant must equal the envelope tenant, each
   member approval id must equal its envelope entry, and member decisions
-  must justify the envelope decision. `members` and `approvals` are
-  bounded to five entries before any member fingerprint, signature or
-  anchor work; non-object members or entries are invalid inputs, never
-  internal errors.
+  must justify the envelope decision. Since 2.4.3 it also rejects a
+  member expired before the envelope issuance with
+  `MEMBER_EXPIRED_AT_ENVELOPE`; missing or unreadable envelope issuance
+  dates fail closed. `members` and `approvals` are bounded to five
+  entries before any member fingerprint, signature or anchor work; a
+  non-array `members` argument returns `valid: false` with exactly
+  `MEMBER_COUNT_MISMATCH`, and non-object members or entries are invalid
+  inputs, never internal errors.
 - `verifyBundle` - convenience wrapper around `verifyDocument` for a
   bundle.
 - `verifyAnchor` - detailed anchor inspection, including `status`.
@@ -680,6 +716,50 @@ Lower-level exports remain available:
 - `proofFingerprint` - exact member fingerprint definition:
   SHA-256 hex of the RFC 8785 JCS serialization of the complete member
   document, signatures included, root `anchor` excluded.
+
+### Exact scope of favorable exported results
+
+A favorable result is never a blanket statement that "everything is
+authentic". This table is the exact offline scope of each exported
+function that can report success (`true`, `valid`, `verified`,
+`confirmed`, `VALID` or `allow`).
+
+| Function                     | A favorable result proves exactly                                                                                                                                                                                                 | It does **not** prove when called alone                                                                                                                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseBitcoinBlockHeader`    | `proofOfWorkValid: true` proves that the supplied 80-byte header hash satisfies its compact target and the documented difficulty floor.                                                                                           | It does not prove main-chain membership, chain selection, Merkle commitment use, or truthful block time.                                                                                                                                                                  |
+| `parseBitcoinBlockHeaderHex` | The same proof for a 160-character hexadecimal header.                                                                                                                                                                            | It does not prove main-chain membership, chain selection, Merkle commitment use, or truthful block time.                                                                                                                                                                  |
+| `checkSchema`                | `true` proves that the value satisfies the package's enforced JSON-schema subset.                                                                                                                                                 | It proves no signature, timestamp validity, key trust, or higher-level coherence.                                                                                                                                                                                         |
+| `hasDuplicateKid`            | `false` proves only that the supplied key array contains no duplicate `kid`.                                                                                                                                                      | It does not prove keyset schema validity, key authenticity, or key usability.                                                                                                                                                                                             |
+| `isKeyset`                   | `true` proves the proof-keyset schema, text canonicality and unique `kid` entries.                                                                                                                                                | It does not prove trusted origin, coverage of a proof, or any signature.                                                                                                                                                                                                  |
+| `verifyProof`                | `valid: true` proves v1-v3 schema and coherence, ES256 and ML-DSA-65 signatures, key coverage, and requested expiry or keyset pinning.                                                                                            | It does not prove action binding, tenant, quorum, replay protection, execution authorization, anchor inclusion, anchor confirmation, or batch signature.                                                                                                                  |
+| `isProof`                    | `true` proves conformance to one of the v1-v3 proof schemas.                                                                                                                                                                      | It proves no signature, key validity, expiry, anchor, or authorization.                                                                                                                                                                                                   |
+| `isProofV1`                  | `true` proves conformance to the v1 proof schema.                                                                                                                                                                                 | It proves no signature, key validity, expiry, anchor, or authorization.                                                                                                                                                                                                   |
+| `isProofV2`                  | `true` proves conformance to the v2 proof schema.                                                                                                                                                                                 | It proves no signature, key validity, expiry, anchor, or authorization.                                                                                                                                                                                                   |
+| `isProofV3`                  | `true` proves conformance to the v3 proof schema.                                                                                                                                                                                 | It proves no signature, key validity, expiry, anchor, or authorization.                                                                                                                                                                                                   |
+| `isProofV4`                  | `true` proves conformance to the v4 envelope schema.                                                                                                                                                                              | It proves no envelope signature, member linkage, anchor, or authorization.                                                                                                                                                                                                |
+| `isWitnessBundle`            | `true` proves conformance to the bundle container schema.                                                                                                                                                                         | It proves no envelope signature, member signature, linkage, anchor, or authorization.                                                                                                                                                                                     |
+| `isUnsignedProof`            | `true` proves conformance to one of the unsigned v1-v3 schemas.                                                                                                                                                                   | It proves nothing about signatures or authenticity.                                                                                                                                                                                                                       |
+| `isUnsignedProofV1`          | `true` proves conformance to the unsigned v1 schema.                                                                                                                                                                              | It proves nothing about signatures or authenticity.                                                                                                                                                                                                                       |
+| `isUnsignedProofV2`          | `true` proves conformance to the unsigned v2 schema.                                                                                                                                                                              | It proves nothing about signatures or authenticity.                                                                                                                                                                                                                       |
+| `isUnsignedProofV3`          | `true` proves conformance to the unsigned v3 schema.                                                                                                                                                                              | It proves nothing about signatures or authenticity.                                                                                                                                                                                                                       |
+| `isUnsignedProofV4`          | `true` proves conformance to the unsigned v4 schema.                                                                                                                                                                              | It proves nothing about signatures, member linkage, or authenticity.                                                                                                                                                                                                      |
+| `checkActionBinding`         | `valid: true` proves that the supplied action, context and display text match the document digests.                                                                                                                               | It proves no document signature, key validity, expiry, quorum, replay protection, or authorization.                                                                                                                                                                       |
+| `verifyBeforeExecute`        | `allow: true` proves that document verification, binding, tenant, decision, quorum, freshness, optional organizational identity, and atomic replay reservation all succeeded.                                                     | It does not prove later execution success, Bitcoin-chain confirmation, or batch-signature verification.                                                                                                                                                                   |
+| `verifyMerkleInclusion`      | `true` proves that the exact leaf, index, tree size and path reconstruct the exact root in the RFC 6962 tree.                                                                                                                     | It does not prove that the leaf is a particular document, nor OTS confirmation or batch signature.                                                                                                                                                                        |
+| `verifyAnchor`               | `inclusion: true` proves only that the document leaf belongs to the Merkle batch; `confirmed` additionally proves only that the `.ots` file attests that Merkle root and embeds a Bitcoin attestation at a declared block height. | It does not prove that the block exists, is in the main chain or contains the commitment: the height is declarative until a block header is checked. It proves nothing about dates, batch identifier, attestation policy, document signatures or execution authorization. |
+| `verifyProofV4`              | `valid: true` proves v4 envelope schema and coherence, dual signatures, key coverage, and requested expiry or keyset pinning.                                                                                                     | It does not prove member proofs, a complete bundle decision, anchor inclusion or confirmation, batch signature, or authorization.                                                                                                                                         |
+| `hasProofV4Coherence`        | `true` proves only the structural v4 coherence rules implemented by the platform.                                                                                                                                                 | It proves no schema completeness, signature, member linkage, or authorization.                                                                                                                                                                                            |
+| `verifyBundleMembers`        | `valid: true` proves that member proofs verify individually and satisfy the ordered linkage, tenant, approval, decision, expiry and distinctness rules.                                                                           | It does not prove the envelope's own signature or coherence, member or envelope anchors, batch signatures, or execution authorization.                                                                                                                                    |
+| `verifyDocument`             | `VALID` proves that every requested offline check passed for the supplied proof, envelope or bundle and options.                                                                                                                  | It does not prove unrequested checks, key trust beyond supplied pinning or comparison, blockchain confirmation, tenant/quorum/replay policy, or execution authorization.                                                                                                  |
+| `verifyBundle`               | `VALID` is the same high-level result as `verifyDocument` for a complete bundle.                                                                                                                                                  | It does not prove unrequested checks, blockchain confirmation, tenant/quorum/replay policy, or execution authorization.                                                                                                                                                   |
+| `isBatchAttestation`         | `true` proves conformance to the batch-attestation schema and text canonicality.                                                                                                                                                  | It proves no signature, key trust, root equality, document inclusion, or date policy.                                                                                                                                                                                     |
+| `checkBatchAttestation`      | `verified` proves only that the attestation signature verifies under the supplied public key and domain-separation context.                                                                                                       | It does not prove key trust, root equality, document inclusion, key validity windows, or batch policy.                                                                                                                                                                    |
+| `isAnchorKeyset`             | `true` proves the anchor-keyset schema, exact public-key lengths, text canonicality and unique `kid` entries.                                                                                                                     | It does not prove trusted origin, period legitimacy, or any attestation signature.                                                                                                                                                                                        |
+| `inSigningPeriod`            | `true` proves that the timestamp falls inside one supplied signing-period interval.                                                                                                                                               | It does not prove key validity, attestation presence, or attestation validity.                                                                                                                                                                                            |
+| `verifyBatchSignature`       | `verified` proves that a schema-valid attestation signs the anchor root with a valid key and signature, passes the implemented date rules, and that the document is included in that batch tree.                                  | It does not prove the document's own signatures, independent blockchain confirmation, trusted origin of the keyset, or execution authorization.                                                                                                                           |
+| `isPresenceBenchReport`      | `true` proves conformance to the PresenceBench report schema.                                                                                                                                                                     | It proves no report signature, key validity, anchor, or authorization.                                                                                                                                                                                                    |
+| `isPresenceBenchKeyset`      | `true` proves the PresenceBench keyset schema, text canonicality and unique `kid` entries.                                                                                                                                        | It does not prove trusted origin, coverage of a report, or any signature.                                                                                                                                                                                                 |
+| `verifyReport`               | `VALID` proves the bench report schema, dual signatures, key coverage, requested pinning, and requested anchor requirements.                                                                                                      | It does not prove independent blockchain confirmation, Witness proof validity, or any action authorization.                                                                                                                                                               |
 
 Exported schemas include `proofV1Schema`, `proofV2Schema`,
 `proofV3Schema`, `proofV4Schema`, their unsigned variants where
@@ -733,10 +813,14 @@ relationships: `member.tenant_id` must equal `envelope.tenant_id`
 `approvals[i].approval_id` (`MEMBER_APPROVAL_MISMATCH`), an approved
 envelope requires every member to be approved, and a denied envelope
 requires at least one denied member (`MEMBER_DECISION_MISMATCH`).
-Missing envelope fields are failures, never skipped checks. Member
-anchors are optional: absent or pending member anchors are neutral,
-while a present but incoherent member anchor invalidates the bundle
-with `MEMBER_ANCHOR_INVALID`.
+Missing envelope fields are failures, never skipped checks. Since
+2.4.3, a member whose signed `expires_at` is strictly before the
+envelope's signed `issued_at` invalidates the bundle with
+`MEMBER_EXPIRED_AT_ENVELOPE`; equality is accepted, and a missing or
+unreadable envelope issuance date fails closed with the same code.
+Member anchors are optional: absent or pending member anchors are
+neutral, while a present but incoherent member anchor invalidates the
+bundle with `MEMBER_ANCHOR_INVALID`.
 
 ### What `approver_distinctness` proves - and does not prove
 
@@ -956,6 +1040,20 @@ hcs-witness-verify proofs/<proof_id>.json --keys keys.json
   graine fixe, shardée en huit workers, vérifie 20 000 documents mutés :
   aucune exception, jamais de verdict favorable quand le contenu signé
   diffère, et moins de deux secondes par document hostile.
+- Sécurité 2.4.3 : les attestations de lot contrôlent maintenant la
+  cohérence de `created_at` avec la date signée du document (60 s de
+  tolérance d'antériorité, avertissement `BATCH_SIG_LATE` au-delà du
+  délai de grâce) ; en mode strict, une attestation valide ne dispense
+  plus du contrôle d'ancrage hors période. Les bundles v4 rejettent un
+  membre expiré avant l'émission de l'enveloppe
+  (`MEMBER_EXPIRED_AT_ENVELOPE`) et `execution_window` se ferme à la
+  plus petite expiration réelle de l'enveloppe et des membres vérifiés.
+  Les entrées publiques de type date, durée ou tableau échouent fermé :
+  `TypeError` uniforme pour un `now` invalide, durées finies positives
+  ou nulles, attestations en tableau, et `members` non tableau classé
+  sans exception. La comparaison `org_identity` reste volontairement
+  limitée au pseudonyme, qui dérive déjà du type de sujet et de
+  l'émetteur côté plateforme.
 - Provenance : `npm audit signatures` + badge de provenance sur la page
   npm ; publication par trusted publishing OIDC depuis GitHub Actions,
   sans aucun jeton.

@@ -42,6 +42,8 @@ export interface LinkageMemberSpec {
   readonly tenantId?: string;
   readonly approvalId?: string;
   readonly decision?: "approved" | "denied" | "expired";
+  readonly issuedAt?: string;
+  readonly expiresAt?: string;
 }
 
 export interface LinkageBundle {
@@ -75,8 +77,8 @@ export function linkageMember(
       credential_id_sha256: String(index + 1).repeat(64),
       authenticator_aaguid: "3f6b0f42-3d5a-4b8e-9c1d-2e4f5a6b7c8d",
     },
-    issued_at: LINKAGE_ISSUED_AT,
-    expires_at: LINKAGE_EXPIRES_AT,
+    issued_at: spec.issuedAt ?? LINKAGE_ISSUED_AT,
+    expires_at: spec.expiresAt ?? LINKAGE_EXPIRES_AT,
   };
   const member = signTestProof(unsigned, linkageSigners);
   if (spec.approvalId === undefined) return member;
@@ -90,6 +92,8 @@ export function makeLinkageBundle(
   options: {
     readonly memberSpecs?: readonly LinkageMemberSpec[];
     readonly envelopeDecision?: "approved" | "denied";
+    readonly envelopeIssuedAt?: string;
+    readonly envelopeExpiresAt?: string;
     readonly entryApprovalIds?: readonly string[];
   } = {},
 ): LinkageBundle {
@@ -112,8 +116,8 @@ export function makeLinkageBundle(
       proof_id: member.proof_id,
       sha256: proofFingerprint(member),
     })),
-    issued_at: LINKAGE_ISSUED_AT,
-    expires_at: LINKAGE_EXPIRES_AT,
+    issued_at: options.envelopeIssuedAt ?? LINKAGE_ISSUED_AT,
+    expires_at: options.envelopeExpiresAt ?? LINKAGE_EXPIRES_AT,
   };
   return {
     type: "hcs-witness-bundle",

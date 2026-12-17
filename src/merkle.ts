@@ -102,7 +102,12 @@ export function verifyMerkleInclusion(
   path: readonly Uint8Array[],
   root: Uint8Array,
 ): boolean {
+  const pathList: readonly Uint8Array[] = path;
   if (
+    !(leaf instanceof Uint8Array) ||
+    !(root instanceof Uint8Array) ||
+    !Array.isArray(path) ||
+    pathList.some((step) => !(step instanceof Uint8Array)) ||
     !Number.isSafeInteger(leafCount) ||
     !Number.isSafeInteger(index) ||
     leafCount < 1 ||
@@ -125,14 +130,14 @@ export function verifyMerkleInclusion(
     if (idx < k) {
       current = walk(k, idx);
       if (current === undefined) return undefined;
-      sibling = path.at(consumed);
+      sibling = pathList.at(consumed);
       if (sibling === undefined) return undefined;
       consumed += 1;
       return merkleNodeHash(current, sibling);
     }
     current = walk(count - k, idx - k);
     if (current === undefined) return undefined;
-    sibling = path.at(consumed);
+    sibling = pathList.at(consumed);
     if (sibling === undefined) return undefined;
     consumed += 1;
     return merkleNodeHash(sibling, current);
@@ -140,7 +145,7 @@ export function verifyMerkleInclusion(
   const computed = walk(leafCount, index);
   return (
     computed !== undefined &&
-    consumed === path.length &&
+    consumed === pathList.length &&
     bytesEq(computed, root)
   );
 }

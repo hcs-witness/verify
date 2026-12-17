@@ -175,6 +175,7 @@ export {
 } from "./anchor-keys.js";
 export {
   verifyBatchSignature,
+  ATTESTATION_PREDATES_DOCUMENT_TOLERANCE_MS,
   DEFAULT_GRACE_MS,
   OTS_PAST_TOLERANCE_MS,
   OTS_FUTURE_TOLERANCE_MS,

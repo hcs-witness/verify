@@ -21,6 +21,10 @@ import {
 import { verifyBundleMembersDetailed, type BundleErrorCode } from "./bundle.js";
 import { checkSchema } from "./check.js";
 import { pushErrorOnce, pushErrorsOnce } from "./error-utils.js";
+import {
+  assertFiniteNonNegativeDuration,
+  assertValidNow,
+} from "./input-validation.js";
 import { bundleSchema, MAX_BUNDLE_MEMBERS } from "./schema.js";
 import { verifyProofV4 } from "./verify-v4.js";
 import {
@@ -157,12 +161,12 @@ function isSha256Reference(value: unknown): boolean {
 }
 
 function assertVerifyDocumentOptions(opts: VerifyDocumentOptions): void {
-  if (
-    opts.now !== undefined &&
-    (!(opts.now instanceof Date) || Number.isNaN(opts.now.getTime()))
-  ) {
-    throw new TypeError("verifyDocument: now must be a valid Date");
-  }
+  assertValidNow(opts.now, "verifyDocument");
+  assertFiniteNonNegativeDuration(
+    opts.batchSigGraceMs,
+    "verifyDocument",
+    "batchSigGraceMs",
+  );
   if (opts.attestations !== undefined && !Array.isArray(opts.attestations)) {
     throw new TypeError("verifyDocument: attestations must be an array");
   }
@@ -522,7 +526,11 @@ export function verifyDocument(
     reasons,
     envelope_only: envelopeOnly,
     authentic: !hasAuthenticityError(errors, memberProofHasAuthenticityError),
-    execution_window: executionWindowReport(anchorTarget, referenceTime),
+    execution_window: executionWindowReport(
+      anchorTarget,
+      referenceTime,
+      inputKind === "v4_bundle" && !envelopeOnly ? members : [],
+    ),
     members: { checked: membersChecked, count: membersCount },
     anchor: anchor.report,
     binding: bindingReport,
