@@ -9,6 +9,10 @@ import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { b64urlToBytes } from "./base64.js";
 import { type BitcoinBlockHeaderCheck } from "./bitcoin-header.js";
 import { verifyAnchor } from "./anchor.js";
+import {
+  assertFiniteNonNegativeDuration,
+  assertValidNow,
+} from "./input-validation.js";
 
 /**
  * Vérification de la signature de lot d'une preuve ou enveloppe —
@@ -24,6 +28,14 @@ import { verifyAnchor } from "./anchor.js";
 export const DEFAULT_GRACE_MS = 24 * 3600 * 1000;
 export const OTS_PAST_TOLERANCE_MS = 2 * 3600 * 1000;
 export const OTS_FUTURE_TOLERANCE_MS = 72 * 3600 * 1000;
+
+/**
+ * Tolérance maximale d'antériorité d'une attestation de lot sur le
+ * document : la création du lot peut précéder l'émission d'une preuve
+ * qui en fera partie, mais jamais de plus de 60 secondes. Au-delà,
+ * l'attestation prétend authentifier un document qui n'existait pas.
+ */
+export const ATTESTATION_PREDATES_DOCUMENT_TOLERANCE_MS = 60 * 1000;
 
 export type BatchSignatureStatus =
   /** Attestation présente, signature vérifiée, racine cohérente. */
@@ -52,7 +64,7 @@ export type BatchSignatureErrorCode =
   | "BLOCK_HEADER_ORIGIN_INSUFFICIENT";
 
 export type BatchSignatureWarningCode =
-  "BATCH_SIG_OVERDUE" | "BLOCK_HEADER_ABSENT";
+  "BATCH_SIG_OVERDUE" | "BLOCK_HEADER_ABSENT" | "BATCH_SIG_LATE";
 
 export interface BatchSignatureReport {
   readonly status: BatchSignatureStatus;
@@ -146,6 +158,25 @@ export function verifyBatchSignature(
   anchorKeys: AnchorKeyset | undefined,
   opts: BatchSignatureOptions = {},
 ): BatchSignatureReport {
+  assertValidNow(opts.now, "verifyBatchSignature");
+  if (!Array.isArray(attestations)) {
+    throw new TypeError("verifyBatchSignature: attestations must be an array");
+  }
+  assertFiniteNonNegativeDuration(
+    opts.graceMs,
+    "verifyBatchSignature",
+    "graceMs",
+  );
+  assertFiniteNonNegativeDuration(
+    opts.otsPastToleranceMs,
+    "verifyBatchSignature",
+    "otsPastToleranceMs",
+  );
+  assertFiniteNonNegativeDuration(
+    opts.otsFutureToleranceMs,
+    "verifyBatchSignature",
+    "otsFutureToleranceMs",
+  );
   const now = opts.now ?? new Date();
   const graceMs = opts.graceMs ?? DEFAULT_GRACE_MS;
   const strict = opts.strict === true;
@@ -187,12 +218,35 @@ export function verifyBatchSignature(
   const attestation =
     batchId === null ? undefined : findAttestation(attestations, batchId);
   if (attestation !== undefined) {
-    return evaluateAttestation(attestation, anchorObj, anchorKeys, {
-      anchored,
-      batchId,
-      signedAtMs,
-      inPeriod,
-    });
+    const evaluation = evaluateAttestation(
+      attestation,
+      anchorObj,
+      anchorKeys,
+      {
+        anchored,
+        batchId,
+        signedAtMs,
+        inPeriod,
+      },
+      anchor.inclusion,
+      graceMs,
+    );
+    if (evaluation.status === "verified" && strict && !inPeriod) {
+      // ADR 0078 D9.3 : hors période, une attestation valide authentifie
+      // le lot mais ne dispense jamais du contrôle d'ancrage strict.
+      const anchorCheck = strictOutOfPeriod(document, anchor, opts, {
+        anchored,
+        batchId,
+        signedAtMs,
+        inPeriod,
+      });
+      const warnings = [...evaluation.warnings];
+      for (const warning of anchorCheck.warnings) {
+        if (!warnings.includes(warning)) warnings.push(warning);
+      }
+      return { ...evaluation, errors: anchorCheck.errors, warnings };
+    }
+    return evaluation;
   }
 
   // --- Attestation absente : classement selon période et délai.
@@ -261,6 +315,8 @@ function evaluateAttestation(
     signedAtMs: number;
     inPeriod: boolean;
   },
+  inclusion: boolean,
+  graceMs: number,
 ): BatchSignatureReport {
   const invalid = (detail: string): BatchSignatureReport =>
     baseReport("invalid", {
@@ -282,6 +338,13 @@ function evaluateAttestation(
     anchorObj.merkle_root !== a.merkle_root
   ) {
     return invalid("merkle_root_mismatch");
+  }
+  // La racine attestée ne suffit pas : le document lui-même doit être
+  // une feuille incluse dans l'arbre. On utilise inclusion, pas le
+  // statut de l'ancre : une ancre « pending » avec inclusion vraie peut
+  // donc être verified, avant même toute confirmation OTS.
+  if (!inclusion) {
+    return invalid("document_not_in_batch");
   }
   const key = anchorKeys.keys.find((k) => k.kid === a.sig.kid);
   if (key === undefined) {
@@ -310,10 +373,22 @@ function evaluateAttestation(
   if (check.verdict !== "verified") {
     return invalid(check.verdict);
   }
+  if (
+    createdMs <
+    base.signedAtMs - ATTESTATION_PREDATES_DOCUMENT_TOLERANCE_MS
+  ) {
+    return invalid("attestation_predates_document");
+  }
+  const warnings: BatchSignatureWarningCode[] =
+    createdMs > base.signedAtMs + graceMs ? ["BATCH_SIG_LATE"] : [];
+  // signing_periods définit seulement quand une attestation est obligatoire ;
+  // not_before/not_after définissent la validité de la clé. Hors strict, une
+  // attestation valide hors période reste donc verified.
   return baseReport("verified", {
     ...base,
     attestationPresent: true,
     detail: "verified",
+    warnings,
   });
 }
 

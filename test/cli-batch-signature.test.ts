@@ -307,6 +307,37 @@ describe("CLI — signature de lot", () => {
   );
 
   itSlow(
+    "document hors du lot attesté : batch_signature invalid et mention not authenticated",
+    () => {
+      const f = writeFixture(false);
+      const doc = JSON.parse(readFileSync(f.proof, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      doc.action = "armoury.firearm.release.tampered";
+      writeFileSync(f.proof, JSON.stringify(doc));
+      const r = run([
+        f.proof,
+        "--envelope-only",
+        "--keys",
+        KEYS,
+        "--now",
+        NOW.toISOString(),
+        "--attestations",
+        f.att,
+        "--anchor-keys",
+        f.anchorKeys,
+      ]);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("batch_signature: invalid\n");
+      expect(r.out).toContain(
+        "batch_signature: batch anb_cli (not authenticated)\n",
+      );
+      expect(r.out).not.toContain("batch_signature: verified");
+    },
+  );
+
+  itSlow(
     "version inconnue : jamais « not_authentic », note de mise à jour",
     () => {
       const dir = mkdtempSync(join(tmpdir(), "ggv-v-"));

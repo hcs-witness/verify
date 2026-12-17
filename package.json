@@ -1,6 +1,6 @@
 {
   "name": "@hcs-witness/verify",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "type": "module",
   "description": "Offline verification library and CLI for HCS Witness proofs. Zero network access.",
   "license": "Apache-2.0",

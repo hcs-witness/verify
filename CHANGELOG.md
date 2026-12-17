@@ -4,6 +4,131 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.4.3] - 2026-12-17
+
+### Security
+
+**Avis de sécurité - les versions 2.4.2 et antérieures peuvent accepter
+une attestation de lot datée de façon incohérente, authentifier un
+document qui n'est pas inclus dans le lot signé, laisser une attestation
+valide dispenser à tort du contrôle strict d'ancrage hors période,
+ignorer un membre de lot expiré avant l'émission de l'enveloppe,
+surestimer la fenêtre d'exécution d'un lot v4, ou laisser des entrées
+publiques de mauvais type désactiver un contrôle temporel.** Les preuves, lots et attestations émis par la plateforme
+HCS Witness respectent ces cohérences ; le risque concerne les exports
+modifiés en transit ou d'origine incertaine et les intégrations qui
+passent des options mal typées. Tout verdict favorable obtenu par une
+version antérieure dans ces cas doit être revérifié avec cette version.
+
+Versions concernées, vérifiées dans l'historique Git et les tags :
+
+- **1.0.0 à 2.4.2** : `verifyProof` acceptait une option `now` qui
+  n'était pas une `Date` valide ; `new Date(NaN)` sautait le contrôle
+  d'expiration au lieu d'échouer fermé. `verifyMerkleInclusion` ne
+  contrôlait pas les types binaires de `leaf`, `root` et `path` : un
+  objet non binaire mimant `Uint8Array` pouvait être accepté au lieu de
+  produire `false`.
+- **2.0.0 à 2.4.2** : la chaîne des membres v4 ne rejetait pas un
+  membre dont `expires_at` était strictement antérieur à `issued_at` de
+  l'enveloppe, et `verifyBundleMembers` ne classait pas proprement un
+  argument `members` qui n'était pas un tableau.
+- **2.1.0 à 2.4.2** : `verifyBeforeExecute` ne levait pas la `TypeError`
+  uniforme pour `now` : une `Date` invalide produisait un message différent
+  et une valeur non-`Date` une erreur accidentelle de type.
+- **2.2.0 à 2.4.2** : `execution_window` ne prenait pas en compte les
+  expirations des membres vérifiés d'un lot v4 ; la fenêtre rapportée
+  pouvait rester ouverte jusqu'à l'expiration de l'enveloppe alors
+  qu'un membre nécessaire expirait plus tôt.
+- **2.3.0 à 2.4.2** : une attestation de lot antérieure de plus de 60
+  secondes à la date signée du document n'était pas rejetée ; en mode
+  strict et hors période, une attestation valide court-circuitait le
+  contrôle d'ancrage OTS confirmé, d'en-tête de bloc, d'origine et de
+  cohérence des dates ; aucun avertissement ne signalait une attestation
+  créée plus de `graceMs` après la date signée ; `verifyBatchSignature`
+  acceptait un `now` invalide, une liste `attestations` non tableau et
+  des durées non finies ou négatives (`NaN` rendait le classement des
+  délais de grâce et des tolérances arbitraire) ; la racine attestée
+  était comparée à `anchor.merkle_root` sans vérifier que le document
+  lui-même était une feuille incluse dans cet arbre, donc un document
+  réécrit conservant l'ancre d'un vrai lot obtenait
+  `batch_signature.status: "verified"` ; `inSigningPeriod` acceptait des
+  entrées non tableau ou non finies ; `checkBatchAttestation` pouvait
+  propager une erreur de type pour une clé publique non binaire au lieu
+  de la classer. La présence du défaut d'inclusion en 2.3.0 a été
+  vérifiée dans le tag `v2.3.0` : la comparaison de racine existait déjà
+  sans contrôle d'inclusion du document.
+
+Corrections :
+
+- inclusion du document dans le lot attesté : une attestation ne peut
+  plus rendre `verified` sur la seule égalité des racines. Juste après
+  ce contrôle et avant la vérification SLH-DSA, le document doit être
+  une feuille effectivement incluse dans l'arbre
+  (`verifyAnchor(document).inclusion === true`). Sinon le statut est
+  `invalid` dans tous les modes, avec `BATCH_SIG_INVALID` et le détail
+  `document_not_in_batch`. Une ancre `pending` dont l'inclusion est vraie
+  reste éligible à `verified` : c'est l'inclusion, pas la confirmation
+  OTS, qui est exigée ici. La règle vaut en appel direct, dans
+  `verifyDocument`, pour les membres v4 et dans l'affichage CLI, où la
+  ligne de lot ne peut plus être présentée comme authentifiée quand
+  l'inclusion est fausse ;
+- cohérence des dates de lot : la constante exportée et documentée
+  `ATTESTATION_PREDATES_DOCUMENT_TOLERANCE_MS` vaut 60 000 ms. Une
+  attestation dont `created_at` précède le `issued_at` signé du document
+  de plus de cette tolérance est invalide dans tous les modes, avec
+  `BATCH_SIG_INVALID` et le détail `attestation_predates_document` ;
+  exactement 60 secondes d'antériorité restent acceptées. Un
+  `created_at` postérieur de plus de `graceMs` ajoute l'avertissement
+  non invalidant `BATCH_SIG_LATE` dans tous les modes. La règle est
+  appliquée au document principal et à chaque membre vérifié d'un lot
+  v4 ;
+- mode strict hors période : une attestation valide conserve le statut
+  `verified` pour la signature de lot, mais ne dispense plus du contrôle
+  strict d'ancrage prévu par ADR 0078 D9.3. Les erreurs d'ancrage OTS,
+  d'en-tête de bloc, d'origine ou de cohérence temporelle sont remontées
+  en plus. Hors strict, le cas légitime hors période reste `verified`
+  sans erreur ; une attestation invalide reste `invalid` partout ;
+- membres v4 : `MEMBER_EXPIRED_AT_ENVELOPE` invalide un membre dont
+  `expires_at` est strictement antérieur à `issued_at` de l'enveloppe,
+  avec ou sans `now`. L'égalité est acceptée. Un `issued_at` absent ou
+  illisible sur l'enveloppe échoue fermé avec la même erreur, jamais en
+  ignorant le contrôle ;
+- fenêtre d'exécution v4 : pour un lot dont les membres sont vérifiés,
+  `execution_window.closes_at` est la plus petite date réelle entre
+  `expires_at` de l'enveloppe et de chaque membre, et `state` est calculé
+  sur cette valeur. Une date illisible n'ouvre jamais la fenêtre. La
+  vérification d'une enveloppe seule reste inchangée ;
+- entrées publiques : `verifyProof`, `verifyProofV4`,
+  `verifyBundleMembers`, `verifyBundleMembersDetailed`,
+  `verifyBatchSignature`, `verifyBeforeExecute` et `verifyDocument`
+  rejettent un `now` fourni qui n'est pas une `Date` valide par la même
+  `TypeError` `<fonction>: now must be a valid Date`. `members` non
+  tableau rend `valid: false` avec exactement `MEMBER_COUNT_MISMATCH`,
+  sans exception. `attestations` non tableau est une `TypeError` claire.
+  `graceMs`, `otsPastToleranceMs`, `otsFutureToleranceMs` et
+  `batchSigGraceMs` doivent être des nombres finis et positifs ou nuls ;
+  `NaN` ne désactive plus jamais une règle ;
+- autres cas du même type trouvés pendant l'inventaire :
+  `inSigningPeriod` exige un tableau de périodes et un instant fini,
+  `checkBatchAttestation` classe `key_malformed` une clé publique qui
+  n'est pas un `Uint8Array` de 48 octets au lieu de propager une erreur
+  de type, et `verifyMerkleInclusion` rend `false` pour `leaf`, `root`,
+  `path` ou un élément de `path` qui n'est pas un `Uint8Array` ;
+- identité d'organisation : aucune règle ne change. La comparaison du
+  seul pseudonyme est voulue parce qu'il dérive déjà du type de sujet et
+  de l'émetteur côté plateforme ; comparer tout le triplet serait moins
+  strict. Un commentaire et des tests verrouillent ce choix ;
+- le test permanent de déformation couvre maintenant aussi les dates
+  `issued_at`/`expires_at` de l'enveloppe et des membres, y compris un
+  lot v4 valide dont la fenêtre membre diffère de celle de l'enveloppe.
+
+### Non-régression
+
+Toutes les preuves, lots et vecteurs valides existants gardent leur
+verdict. Aucune dépendance n'est ajoutée, supprimée ou modifiée. Les
+nouveaux codes documentés sont l'erreur `MEMBER_EXPIRED_AT_ENVELOPE` et
+l'avertissement `BATCH_SIG_LATE`.
+
 ## [2.4.2] - 2026-12-16
 
 ### Security

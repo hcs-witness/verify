@@ -14,19 +14,38 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Fenêtre d'exécution additive du rapport. Elle ne change pas le verdict
  * historique : la fermeture y est seulement exposée en machine, avec le
- * même seuil strictement postérieur à expires_at que verifyProof.
+ * même seuil strictement postérieur à expires_at que verifyProof. Quand
+ * des membres vérifiés sont fournis, la clôture est la plus petite date
+ * d'expiration réelle de l'enveloppe et des membres ; toute date illisible
+ * ferme la fenêtre par précaution.
  */
 export function executionWindowReport(
   document: unknown,
   referenceTime: Date,
+  additionalDocuments: readonly unknown[] = [],
 ): VerificationExecutionWindow {
-  const rawExpiresAt = isObject(document) ? document.expires_at : undefined;
-  const expiresAt = typeof rawExpiresAt === "string" ? rawExpiresAt : null;
-  const closesMs = expiresAt === null ? null : parseStrictRfc3339Utc(expiresAt);
-  const open = closesMs !== null && referenceTime.getTime() <= closesMs;
+  let closesMs: number | null = null;
+  let closesAt: string | null = null;
+  let unreadableDate = false;
+  for (const candidate of [document, ...additionalDocuments]) {
+    const rawExpiresAt = isObject(candidate) ? candidate.expires_at : undefined;
+    const expiresAt = typeof rawExpiresAt === "string" ? rawExpiresAt : null;
+    const parsed = expiresAt === null ? null : parseStrictRfc3339Utc(expiresAt);
+    if (expiresAt === null || parsed === null) {
+      unreadableDate = true;
+      continue;
+    }
+    if (closesMs === null || parsed < closesMs) {
+      closesMs = parsed;
+      closesAt = expiresAt;
+    }
+  }
+  if (unreadableDate || closesMs === null) {
+    return { state: "closed", closes_at: null };
+  }
   return {
-    state: open ? "open" : "closed",
-    closes_at: closesMs === null ? null : expiresAt,
+    state: referenceTime.getTime() <= closesMs ? "open" : "closed",
+    closes_at: closesAt,
   };
 }
 

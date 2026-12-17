@@ -1,3 +1,5 @@
+import { parseStrictRfc3339UtcOrNaN } from "./date.js";
+import { assertValidNow } from "./input-validation.js";
 import { NonJsonValueError } from "./jcs.js";
 import { pushErrorOnce } from "./error-utils.js";
 import { proofFingerprint } from "./fingerprint.js";
@@ -21,6 +23,7 @@ export type BundleErrorCode =
   | "MEMBER_ORG_IDENTITY_MISSING"
   | "MEMBER_DUPLICATE_ORG_IDENTITY"
   | "MEMBER_ANCHOR_INVALID"
+  | "MEMBER_EXPIRED_AT_ENVELOPE"
   | "APPROVER_DISTINCTNESS_INVALID"
   | "APPROVER_DISTINCTNESS_INCONSISTENT";
 
@@ -43,6 +46,7 @@ interface Memberish {
   context_sha256?: unknown;
   display_sha256?: unknown;
   human_factor?: unknown;
+  expires_at?: unknown;
 }
 
 function recordOrEmpty(value: unknown): Record<string, unknown> {
@@ -100,6 +104,7 @@ export function verifyBundleMembersDetailed(
   keyset: unknown,
   opts: VerifyOptions = {},
 ): BundleVerificationDetails {
+  assertValidNow(opts.now, "verifyBundleMembersDetailed");
   const errors: BundleErrorCode[] = [];
   const memberProofErrors: (readonly VerifyErrorCode[])[] = [];
   const env = recordOrEmpty(envelope) as {
@@ -111,7 +116,16 @@ export function verifyBundleMembersDetailed(
     subject_refs?: unknown;
     approvals?: unknown;
     approver_distinctness?: unknown;
+    issued_at?: unknown;
   };
+  const memberList: readonly unknown[] = members;
+  if (!Array.isArray(members)) {
+    return {
+      valid: false,
+      errors: ["MEMBER_COUNT_MISMATCH"],
+      memberProofErrors,
+    };
+  }
   const rawApprovals: unknown = env.approvals;
   const approvalsIsArray = Array.isArray(rawApprovals);
   const entries: readonly unknown[] = approvalsIsArray ? rawApprovals : [];
@@ -168,9 +182,9 @@ export function verifyBundleMembersDetailed(
   } else {
     pushErrorOnce(errors, "MEMBER_DECISION_MISMATCH");
   }
-  const n = Math.min(members.length, entries.length);
+  const n = Math.min(memberList.length, entries.length);
   for (let i = 0; i < n; i += 1) {
-    const rawMember = members[i];
+    const rawMember = memberList[i];
     const member = recordOrEmpty(rawMember) as Memberish;
     const entry = recordOrEmpty(entries[i]) as {
       approval_id?: unknown;
@@ -185,6 +199,21 @@ export function verifyBundleMembersDetailed(
       member.approval_id !== entry.approval_id
     ) {
       pushErrorOnce(errors, "MEMBER_APPROVAL_MISMATCH");
+    }
+    const envelopeIssuedMs =
+      typeof env.issued_at === "string"
+        ? parseStrictRfc3339UtcOrNaN(env.issued_at)
+        : Number.NaN;
+    const memberExpiresMs =
+      typeof member.expires_at === "string"
+        ? parseStrictRfc3339UtcOrNaN(member.expires_at)
+        : Number.NaN;
+    if (
+      Number.isNaN(envelopeIssuedMs) ||
+      Number.isNaN(memberExpiresMs) ||
+      memberExpiresMs < envelopeIssuedMs
+    ) {
+      pushErrorOnce(errors, "MEMBER_EXPIRED_AT_ENVELOPE");
     }
     if (member.proof_id !== entry.proof_id) {
       pushErrorOnce(errors, "MEMBER_ORDER_MISMATCH");
@@ -228,6 +257,8 @@ export function verifyBundleMembersDetailed(
         seenCredentials.add(cred);
       }
     }
+    // Le pseudonyme suffit : il dérive déjà du type de sujet et de
+    // l'émetteur côté plateforme ; comparer tout le triplet serait moins strict.
     const orgPseudonym = orgPseudonymOf(member);
     if (orgPseudonym === null) {
       orgMissingSeen = true;
@@ -273,6 +304,7 @@ export function verifyBundleMembers(
   keyset: unknown,
   opts: VerifyOptions = {},
 ): BundleVerification {
+  assertValidNow(opts.now, "verifyBundleMembers");
   const detailed = verifyBundleMembersDetailed(envelope, members, keyset, opts);
   return { valid: detailed.valid, errors: detailed.errors };
 }
