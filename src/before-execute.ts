@@ -12,6 +12,12 @@ import {
   type Proof,
   type ProofV4,
 } from "./schema.js";
+import {
+  isProofV5,
+  isWitnessBundleV2,
+  type ProofV5,
+  type ProofV6,
+} from "./schema-v5.js";
 
 export type GateCode =
   | DocumentErrorCode
@@ -168,26 +174,28 @@ function deny(
 }
 
 type ExecutionTarget =
-  | { readonly kind: "proof"; readonly proof: Proof }
+  | { readonly kind: "proof"; readonly proof: Proof | ProofV5 }
   | {
       readonly kind: "bundle";
-      readonly envelope: ProofV4;
-      readonly members: readonly Proof[];
+      readonly envelope: ProofV4 | ProofV6;
+      readonly members: readonly (Proof | ProofV5)[];
     };
 
 function executionTarget(
   document: unknown,
   report: VerificationReport,
 ): ExecutionTarget | null {
-  if (report.input_kind === "proof" && isProof(document)) {
-    return { kind: "proof", proof: document };
+  if (report.input_kind === "proof") {
+    return isProof(document) || isProofV5(document)
+      ? { kind: "proof", proof: document }
+      : null;
   }
-  if (report.input_kind !== "v4_bundle" || !isWitnessBundle(document)) {
+  if (!isWitnessBundle(document) && !isWitnessBundleV2(document)) {
     return null;
   }
-  const members: Proof[] = [];
+  const members: (Proof | ProofV5)[] = [];
   for (const member of document.members) {
-    if (!isProof(member)) return null;
+    if (!isProof(member) && !isProofV5(member)) return null;
     members.push(member);
   }
   return { kind: "bundle", envelope: document.envelope, members };
@@ -214,7 +222,10 @@ export async function verifyBeforeExecute(
   if (report.errors.length > 0) {
     return deny(report.errors, report);
   }
-  if (report.input_kind === "v4_envelope") {
+  if (
+    report.input_kind === "v4_envelope" ||
+    report.input_kind === "v6_envelope"
+  ) {
     return deny(["ENVELOPE_ONLY"], report);
   }
   if (report.inconclusive.some((code) => code !== "ANCHOR_UNCONFIRMED")) {

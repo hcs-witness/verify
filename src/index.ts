@@ -88,6 +88,38 @@ export {
   type UnsignedProofV3,
 } from "./schema.js";
 export {
+  proofV5Schema,
+  unsignedProofV5Schema,
+  proofV6Schema,
+  unsignedProofV6Schema,
+  bundleV2Schema,
+  isProofV5,
+  isProofV6,
+  isUnsignedProofV5,
+  isUnsignedProofV6,
+  isWitnessBundleV2,
+  type PresenceObserved,
+  type ProofV5,
+  type ProofV6,
+  type UnsignedProofV5,
+  type UnsignedProofV6,
+  type WitnessBundleV2,
+} from "./schema-v5.js";
+export {
+  verifyProofV5,
+  verifyProofV6,
+  ML_DSA_CONTEXT_V2,
+} from "./verify-v5.js";
+export {
+  isKeysetV2,
+  retainedKeysV2,
+  KEYSET_V2_MAX_BYTES,
+  type Es384KeysetKey,
+  type KeysetV2Key,
+  type MlDsaKeysetV2Key,
+} from "./keyset-v2.js";
+export { es384Kid } from "./es384.js";
+export {
   checkActionBinding,
   type BindingCheck,
   type BindingErrorCode,

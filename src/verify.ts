@@ -15,7 +15,13 @@ import {
   type Es256KeysetKey,
   type MlDsaKeysetKey,
 } from "./keyset.js";
-import { isProof, signedPayload, type Proof } from "./schema.js";
+import {
+  isProof,
+  signedPayload,
+  type HumanFactorV3,
+  type Proof,
+  type ProofAssurance,
+} from "./schema.js";
 
 export const ML_DSA_CONTEXT = new TextEncoder().encode("gateguard:proof:v1");
 const SIGNALS_MAX_BYTES = 8192;
@@ -36,6 +42,9 @@ export type VerifyErrorCode =
   | "ES256_SIG_INVALID"
   | "MLDSA_SIG_INVALID"
   | "ES256_HIGH_S"
+  | "ES384_KID_UNKNOWN"
+  | "ES384_SIG_INVALID"
+  | "ES384_HIGH_S"
   | "KEY_NOT_VALID_AT_ISSUANCE"
   | "PROOF_EXPIRED"
   | "TIMESTAMPS_INCOHERENT";
@@ -63,6 +72,37 @@ function keyCoversIssuance(key: KeysetKey, issuedMs: number): boolean {
   const na = key.not_after === undefined ? undefined : parseTime(key.not_after);
   if (na === undefined) return true;
   return !Number.isNaN(na) && issuedMs <= na;
+}
+
+/** Motifs d'incohérence entre l'historique d'enrôlement et les contrôles
+ *  déclarés (v3 et v5) — à n'évaluer que sur un contenu authentifié. */
+export function assuranceReasons(
+  hf: HumanFactorV3,
+  assurance: ProofAssurance,
+): string[] {
+  const reasons: string[] = [];
+  const controls = assurance.controls;
+  if (controls.includes("enrollment_confirmed") && hf.confirmed_at === null) {
+    reasons.push("enrollment_confirmed_but_confirmed_at_null");
+  }
+  if (
+    controls.includes("enrollment_code_verified") &&
+    !hf.enrollment_code_verified
+  ) {
+    reasons.push("enrollment_code_verified_but_flag_false");
+  }
+  if (hf.confirmed_at !== null) {
+    const enrolled = parseTime(hf.enrolled_at);
+    const confirmed = parseTime(hf.confirmed_at);
+    if (
+      !Number.isNaN(enrolled) &&
+      !Number.isNaN(confirmed) &&
+      confirmed < enrolled
+    ) {
+      reasons.push("confirmed_at_before_enrolled_at");
+    }
+  }
+  return reasons;
 }
 
 export function verifyProof(
@@ -214,28 +254,7 @@ export function verifyProof(
   // contenu d'une preuve qu'authentifiée — toute erreur de
   // keyset/kid/signature empêche le rapport d'incohérence.
   if (p.v === 3 && errors.length === authErrorsStart) {
-    const hf = p.human_factor;
-    const controls = p.assurance.controls;
-    if (controls.includes("enrollment_confirmed") && hf.confirmed_at === null) {
-      reasons.push("enrollment_confirmed_but_confirmed_at_null");
-    }
-    if (
-      controls.includes("enrollment_code_verified") &&
-      !hf.enrollment_code_verified
-    ) {
-      reasons.push("enrollment_code_verified_but_flag_false");
-    }
-    if (hf.confirmed_at !== null) {
-      const enrolled = parseTime(hf.enrolled_at);
-      const confirmed = parseTime(hf.confirmed_at);
-      if (
-        !Number.isNaN(enrolled) &&
-        !Number.isNaN(confirmed) &&
-        confirmed < enrolled
-      ) {
-        reasons.push("confirmed_at_before_enrolled_at");
-      }
-    }
+    reasons.push(...assuranceReasons(p.human_factor, p.assurance));
     if (reasons.length > 0) {
       pushErrorOnce(errors, "ASSURANCE_INCONSISTENT");
     }

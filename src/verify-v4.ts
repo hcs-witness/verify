@@ -54,7 +54,7 @@ function objectValues(value: unknown): Record<string, unknown> | null {
  * Suit l'implémentation plateforme : pour « approved », les références
  * couvrent à la fois tous les sujets et le seuil requis.
  */
-export function hasProofV4Coherence(p: ProofV4): boolean {
+export function hasProofV4Coherence(p: Omit<ProofV4, "v" | "sig">): boolean {
   if (!p.proof_id.startsWith("ggp_")) return false;
   const subjects = p.subject_refs;
   if (

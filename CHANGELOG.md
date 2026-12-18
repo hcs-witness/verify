@@ -4,6 +4,31 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.5.0] - 2026-12-19
+
+### Added
+
+- Preuves signées ES384 (P-384, SHA-384) et ML-DSA-65 : preuve
+  individuelle v5, enveloppe de lot v6, bundle `version: 2`. Vérifiées
+  par `verifyDocument`, `verifyBeforeExecute`, `checkActionBinding` et la
+  CLI ; fonctions directes `verifyProofV5` et `verifyProofV6`.
+- Liste de clés v2 (`hcs-witness-keys-v2.json`) : `isKeysetV2`,
+  `retainedKeysV2`, plafond de 1 Mio et de 64 entrées. Un algorithme
+  inconnu y est ignoré et ne valide jamais rien ; une entrée ES256 ou mal
+  formée invalide la liste.
+- Codes `ES384_SIG_INVALID`, `ES384_HIGH_S` et `ES384_KID_UNKNOWN`.
+  Valeurs `v6_envelope` et `v6_bundle` de `input_kind`.
+- CLI : `--help`, et indication de la bonne liste de clés quand celle qui
+  est fournie ne correspond pas au format du document.
+
+### Changed
+
+- Une version de document encore inconnue reste `UNSUPPORTED_VERSION` :
+  `v: 5` et `v: 6` ne donnent plus ce code.
+
+Les verdicts des formats v1 à v4 sont inchangés. Les versions 2.4.3 et
+antérieures ne lisent ni les preuves v5 et v6, ni la liste v2.
+
 ## [2.4.3] - 2026-12-17
 
 ### Security

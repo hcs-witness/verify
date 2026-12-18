@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 import {
   DuplicateMemberError,
@@ -18,6 +18,7 @@ import {
   type VerificationReport,
   type VerifyDocumentOptions,
 } from "./document.js";
+import { KEYSET_V2_MAX_BYTES } from "./keyset-v2.js";
 import {
   isProof,
   isProofV4,
@@ -25,6 +26,13 @@ import {
   type Proof,
   type ProofV4,
 } from "./schema.js";
+import {
+  isProofV5,
+  isProofV6,
+  isWitnessBundleV2,
+  type ProofV5,
+  type ProofV6,
+} from "./schema-v5.js";
 
 const USAGE =
   "Usage: hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> " +
@@ -325,26 +333,33 @@ type CliVerificationReport = Omit<VerificationReport, "verdict" | "errors"> & {
 };
 
 interface PolicyTarget {
-  readonly topLevel: Proof | ProofV4;
-  readonly members: readonly Proof[];
+  readonly topLevel: Proof | ProofV4 | ProofV5 | ProofV6;
+  readonly members: readonly (Proof | ProofV5)[];
 }
 
 function policyTarget(
   document: unknown,
   report: Pick<VerificationReport, "input_kind">,
 ): PolicyTarget | null {
-  if (report.input_kind === "proof" && isProof(document)) {
-    return { topLevel: document, members: [] };
+  if (report.input_kind === "proof") {
+    return isProof(document) || isProofV5(document)
+      ? { topLevel: document, members: [] }
+      : null;
   }
-  if (report.input_kind === "v4_envelope" && isProofV4(document)) {
-    return { topLevel: document, members: [] };
+  if (
+    report.input_kind === "v4_envelope" ||
+    report.input_kind === "v6_envelope"
+  ) {
+    return isProofV4(document) || isProofV6(document)
+      ? { topLevel: document, members: [] }
+      : null;
   }
-  if (report.input_kind !== "v4_bundle" || !isWitnessBundle(document)) {
+  if (!isWitnessBundle(document) && !isWitnessBundleV2(document)) {
     return null;
   }
-  const members: Proof[] = [];
+  const members: (Proof | ProofV5)[] = [];
   for (const member of document.members) {
-    if (!isProof(member)) return null;
+    if (!isProof(member) && !isProofV5(member)) return null;
     members.push(member);
   }
   return { topLevel: document.envelope, members };
@@ -420,7 +435,9 @@ function authenticityState(
   return "authentic";
 }
 
-if (process.argv.at(2) === "verify-report") {
+if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
+  writeOutputLine(USAGE);
+} else if (process.argv.at(2) === "verify-report") {
   runReportCli(process.argv.slice(3));
 } else
   try {
@@ -434,12 +451,15 @@ if (process.argv.at(2) === "verify-report") {
       !Array.isArray(document)
         ? (document as Record<string, unknown>)
         : null;
-    const isV4Input =
+    const isEnvelopeInput =
       obj?.v === 4 ||
+      obj?.v === 6 ||
       obj?.type === "hcs-witness-bundle" ||
       obj?.envelope !== undefined;
-    if (opts.envelopeOnly && !isV4Input) {
-      throw new UsageError("--envelope-only is only meaningful for v4 input");
+    if (opts.envelopeOnly && !isEnvelopeInput) {
+      throw new UsageError(
+        "--envelope-only is only meaningful for v4 or v6 input",
+      );
     }
 
     const attestations =
@@ -503,7 +523,16 @@ if (process.argv.at(2) === "verify-report") {
         : { anchorKeyOrigin: opts.anchorKeyOrigin }),
       ...(binding === undefined ? {} : { binding }),
     };
-    const verificationReport = verifyDocument(document, keys, verifyOpts);
+    // Plafond de la liste v2, contrôlé sur les octets du fichier : les
+    // entrées d'algorithme inconnu ont un contenu libre.
+    const usesKeysetV2 = obj?.v === 5 || obj?.v === 6 || obj?.version === 2;
+    const keysTooLarge =
+      usesKeysetV2 && statSync(opts.keys).size > KEYSET_V2_MAX_BYTES;
+    const verificationReport = verifyDocument(
+      document,
+      keysTooLarge ? null : keys,
+      verifyOpts,
+    );
     let report = applyStatelessPolicy(document, verificationReport, opts);
     if (integrity.duplicates.length > 0) {
       report = {
@@ -561,6 +590,11 @@ if (process.argv.at(2) === "verify-report") {
           "note: document version too recent for this verifier - upgrade, never conclude forgery",
         );
       }
+      if (report.errors.includes("KEYSET_INVALID")) {
+        writeOutputLine(
+          "note: check the key list - v5 and v6 documents use hcs-witness-keys-v2.json, v1 to v4 use hcs-witness-keys.json",
+        );
+      }
       const closesAt = report.execution_window.closes_at;
       writeOutputLine(
         `execution_window: ${report.execution_window.state}${
@@ -592,13 +626,16 @@ if (process.argv.at(2) === "verify-report") {
       // validité cryptographique, et seulement quand le schéma complet de
       // la preuve est valide.
       const presence =
-        report.input_kind === "proof" && isProof(document)
+        report.input_kind === "proof" &&
+        (isProof(document) || isProofV5(document))
           ? document.presence
           : undefined;
       if (presence !== undefined) {
         const synced = presence.flags.includes("synced_passkey");
         writeOutputLine(
-          `presence: measured, not yet rated (challenge: ${presence.challenge.kind}${synced ? ", synced passkey" : ""})`,
+          "challenge" in presence
+            ? `presence: measured, not yet rated (challenge: ${presence.challenge.kind}${synced ? ", synced passkey" : ""})`
+            : `presence: measured, not yet rated${synced ? " (synced passkey)" : ""}`,
         );
       }
 
