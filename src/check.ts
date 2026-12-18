@@ -2,9 +2,10 @@
  * Évaluateur JSON Schema minimal : couvre exactement les constructions
  * des schémas exportés (type, const, anyOf, properties, required,
  * additionalProperties, patternProperties, items, pattern, minLength,
- * minimum, maximum, uniqueItems, minItems, maxItems). Ce n'est PAS un moteur JSON Schema général — les schémas
- * sont fixes et internes au format de preuve HCS Witness et au contrat
- * presencebench:report:v1 versé dans ce dépôt.
+ * maxLength, minimum, maximum, uniqueItems, minItems, maxItems,
+ * maxProperties). Ce n'est PAS un moteur JSON Schema général — les schémas
+ * sont fixes et internes au format de preuve HCS Witness et aux contrats
+ * presencebench:report versés dans ce dépôt.
  */
 
 import { isRfc3339UtcPattern, isStrictRfc3339Utc } from "./date.js";
@@ -24,6 +25,10 @@ export interface JsonSchema {
   readonly maxItems?: number;
   readonly pattern?: string;
   readonly minLength?: number;
+  /** En points de code Unicode, comme JSON Schema — contrôlée avant
+   *  tout motif : une chaîne hors borne n'atteint jamais la regex. */
+  readonly maxLength?: number;
+  readonly maxProperties?: number;
   readonly minimum?: number;
   readonly maximum?: number;
 }
@@ -64,6 +69,13 @@ function checkType(type: string, value: unknown): boolean {
   }
 }
 
+/** Vrai si la chaîne dépasse `max` points de code ; parcours borné. */
+function exceedsCodePoints(value: string, max: number): boolean {
+  if (value.length <= max) return false;
+  if (value.length > max * 2) return true;
+  return Array.from(value).length > max;
+}
+
 export function checkSchema(schema: JsonSchema, value: unknown): boolean {
   if (schema.anyOf !== undefined) {
     return schema.anyOf.some((s) => checkSchema(s, value));
@@ -76,6 +88,12 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
   }
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) {
+      return false;
+    }
+    if (
+      schema.maxLength !== undefined &&
+      exceedsCodePoints(value, schema.maxLength)
+    ) {
       return false;
     }
     if (schema.pattern !== undefined) {
@@ -112,6 +130,12 @@ export function checkSchema(schema: JsonSchema, value: unknown): boolean {
     }
   }
   if (isObject(value)) {
+    if (
+      schema.maxProperties !== undefined &&
+      Object.keys(value).length > schema.maxProperties
+    ) {
+      return false;
+    }
     for (const key of schema.required ?? []) {
       if (!Object.hasOwn(value, key)) return false;
     }

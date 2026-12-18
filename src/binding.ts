@@ -2,6 +2,12 @@ import { sha256 } from "./hash.js";
 
 import { canonicalBytes } from "./jcs.js";
 import { isProof, isProofV4, type Proof, type ProofV4 } from "./schema.js";
+import {
+  isProofV5,
+  isProofV6,
+  type ProofV5,
+  type ProofV6,
+} from "./schema-v5.js";
 
 export type BindingErrorCode =
   | "SCHEMA_INVALID"
@@ -53,10 +59,15 @@ export function checkActionBinding(
   proof: unknown,
   expected: BindingCheck,
 ): BindingResult {
-  if (!isProof(proof) && !isProofV4(proof)) {
+  if (
+    !isProof(proof) &&
+    !isProofV4(proof) &&
+    !isProofV5(proof) &&
+    !isProofV6(proof)
+  ) {
     return { valid: false, errors: ["SCHEMA_INVALID"] };
   }
-  const p: Proof | ProofV4 = proof;
+  const p: Proof | ProofV4 | ProofV5 | ProofV6 = proof;
   const errors: BindingErrorCode[] = [];
 
   if (p.action !== expected.action) {

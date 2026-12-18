@@ -5,13 +5,13 @@ vérificateur hors ligne des preuves HCS Witness.
 
 A proof is a signed document attesting that one or several humans
 approved (or refused) a critical action. This package verifies such
-proofs **without any network access**: signatures (ES256 + ML-DSA-65),
+proofs **without any network access**: signatures (ES256 or ES384, and
+ML-DSA-65),
 key validity windows, proof expiry at a caller-supplied time, Merkle
-inclusion, embedded OpenTimestamps anchors, and v4 multi-approver
-bundles.
+inclusion, embedded OpenTimestamps anchors, and multi-approver bundles.
 
 Runtime dependencies: two - `@noble/post-quantum` and `canonicalize`,
-pinned to exact versions. ES256 and SHA-256 go through `node:crypto`.
+pinned to exact versions. ECDSA and SHA-2 go through `node:crypto`.
 
 ## Installation
 
@@ -35,15 +35,34 @@ hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> [--now <rfc3339>]
 
 The input file may be:
 
-- an individual proof `v:1`, `v:2` or `v:3`;
-- a v4 envelope alone;
-- a complete v4 bundle
-  `{"type":"hcs-witness-bundle","version":1,"envelope":…,"members":[…]}`.
+- an individual proof `v:1`, `v:2`, `v:3` or `v:5`;
+- a batch envelope alone, `v:4` or `v:6`;
+- a complete bundle
+  `{"type":"hcs-witness-bundle","version":…,"envelope":…,"members":[…]}`.
+
+Two proof generations coexist, each with its own key list:
+
+| Document                        | Signatures        | Key list published by the service       |
+| ------------------------------- | ----------------- | --------------------------------------- |
+| `v` 1 to 4, bundle `version` 1  | ES256 + ML-DSA-65 | `/.well-known/hcs-witness-keys.json`    |
+| `v` 5 and 6, bundle `version` 2 | ES384 + ML-DSA-65 | `/.well-known/hcs-witness-keys-v2.json` |
+
+The lists share no key, and the ML-DSA-65 signatures use different
+contexts (`gateguard:proof:v1`, `hcs-witness:proof:v2`). With the wrong
+list the document is `INVALID` and the CLI names the list to use. In the
+second list an entry whose `alg` is unknown is ignored and never
+validates anything; a malformed entry of a known `alg`, or an ES256
+entry, makes the whole list invalid. ES384 is not a post-quantum
+algorithm: that protection comes from ML-DSA-65 on the proof and
+SLH-DSA on the batch.
+
+Everything below that says "v4 envelope" or "v4 bundle" applies equally
+to v6 and to bundle `version` 2.
 
 Options:
 
-- `--keys`: the public keyset (`keys.json` in an export, or
-  `/.well-known/hcs-witness-keys.json` on the issuing service).
+- `--keys`: the public keyset (`keys.json` or `keys-v2.json` in an
+  export, or the list of the table above on the issuing service).
 - `--now`: reference time for expiry checks (default: no expiry check
   in the historical verdict; `execution_window` is still evaluated at
   the current clock). The value must be a real RFC3339 UTC timestamp
@@ -253,7 +272,8 @@ With `--json`, the CLI emits exactly one JSON object. Version
 Field semantics:
 
 - `verdict`: `VALID`, `INVALID` or `INCONCLUSIVE`.
-- `input_kind`: `proof`, `v4_envelope` or `v4_bundle`.
+- `input_kind`: `proof`, `v4_envelope`, `v4_bundle`, `v6_envelope` or
+  `v6_bundle`.
 - `proof_id`: present when it can be read from the document.
 - `errors`: invalidating machine-readable codes. Empty for `VALID` and
   normally empty for `INCONCLUSIVE`.
@@ -318,7 +338,7 @@ that is expired only does not make the bundle non-authentic, although
 the historical aggregate `MEMBER_PROOF_INVALID` is preserved unchanged.
 
 The proof format itself is unchanged: no execution-window duration field
-is added to v1-v4 schemas. Platform-side rules may choose a duration for
+is added to any schema. Platform-side rules may choose a duration for
 future proofs; verifiers only read the signed `expires_at` instant.
 
 Human CLI output displays the three ADR states as:
@@ -330,15 +350,15 @@ Human CLI output displays the three ADR states as:
   action-binding check fails.
 
 The precise error codes remain the machine-readable cause. They cover
-the ADR categories: signature (`ES256_HIGH_S`), unknown key
-(`ES256_KID_UNKNOWN`, `MLDSA_KID_UNKNOWN`, key validity and keyset
+the ADR categories: signature (`ES256_HIGH_S`, `ES384_HIGH_S`), unknown
+key (`ES256_KID_UNKNOWN`, `ES384_KID_UNKNOWN`, `MLDSA_KID_UNKNOWN`, key validity and keyset
 errors), modified content (signature mismatches, schema or coherence
 failures and bundle-member linkage failures), and action binding
 (`ACTION_MISMATCH`, `CONTEXT_MISMATCH`, `DISPLAY_MISMATCH`). Anchor
 failures are also authenticity failures once they are invalid or required
 and absent; a pending anchor alone is the confirmation state above. In
 that state the `decision:` and `action:` lines do not carry
-`(not authenticated)`, because the ES256 and ML-DSA-65 signatures have
+`(not authenticated)`, because both signatures of the proof have
 been verified; the output adds `note: signatures verified, public
 timestamp not confirmed yet`.
 
@@ -377,9 +397,9 @@ de clés, puis exige :
 - la correspondance de l'action, du contexte et du texte affiché,
   chacun donné en clair ou par `{ sha256: "<64 hex minuscules>" }` ;
 - le quorum de l'exécutant : `requiredApprovals: 1` exige une preuve
-  individuelle v1-v3 ; de 2 à 5 exige un bundle v4 complet dont
+  individuelle (v1-v3 ou v5) ; de 2 à 5 exige un bundle complet dont
   `required_approvals` et le nombre de membres approuvés distincts
-  atteignent le quorum. Une enveloppe v4 seule est toujours refusée
+  atteignent le quorum. Une enveloppe seule est toujours refusée
   avec `ENVELOPE_ONLY` ;
 - un `issued_at` dont l'ancienneté ne dépasse pas `maxAgeSeconds`
   (au plus 3600 secondes) et qui n'est pas dans le futur au-delà de

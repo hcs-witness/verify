@@ -8,6 +8,7 @@ import {
   type BatchSignatureWarningCode,
 } from "./batch-signature.js";
 import { isKeyset, keysetSha256 } from "./keyset.js";
+import { isKeysetV2 } from "./keyset-v2.js";
 import {
   executionWindowReport,
   hasAuthenticityError,
@@ -26,7 +27,9 @@ import {
   assertValidNow,
 } from "./input-validation.js";
 import { bundleSchema, MAX_BUNDLE_MEMBERS } from "./schema.js";
+import { bundleV2Schema } from "./schema-v5.js";
 import { verifyProofV4 } from "./verify-v4.js";
+import { verifyProofV5, verifyProofV6 } from "./verify-v5.js";
 import {
   verifyProof,
   type VerifyErrorCode,
@@ -35,7 +38,8 @@ import {
 
 export type Verdict = "VALID" | "INVALID" | "INCONCLUSIVE";
 
-export type VerificationInputKind = "proof" | "v4_envelope" | "v4_bundle";
+export type VerificationInputKind =
+  "proof" | "v4_envelope" | "v4_bundle" | "v6_envelope" | "v6_bundle";
 
 export type InconclusiveCode =
   "MEMBERS_REQUIRED" | "MEMBERS_NOT_VERIFIED" | "ANCHOR_UNCONFIRMED";
@@ -208,7 +212,7 @@ function anchorReport(proof: unknown) {
 
 /**
  * Point d'entrée de vérification hors ligne : preuve individuelle
- * v1-v3, enveloppe v4 ou bundle v4 autoportant. Ne jette jamais pour
+ * v1-v3 ou v5, enveloppe v4 ou v6, ou bundle autoportant. Ne jette jamais pour
  * un document JSON invalide ; les exceptions internes ne sont pas
  * converties en verdict métier.
  */
@@ -227,18 +231,29 @@ export function verifyDocument(
     (obj.type !== undefined ||
       obj.envelope !== undefined ||
       obj.members !== undefined);
-  const inputKind: VerificationInputKind = looksLikeBundle
-    ? "v4_bundle"
-    : obj?.v === 4
-      ? "v4_envelope"
+  // Deux générations de format : v1-v4 (ES256, liste de clés v1) et
+  // v5-v6 (ES384, liste de clés v2). Jamais de mélange entre les deux.
+  const es384Generation = looksLikeBundle
+    ? obj.version === 2
+    : obj?.v === 5 || obj?.v === 6;
+  const isBundle = looksLikeBundle;
+  const isEnvelope = !isBundle && (obj?.v === 4 || obj?.v === 6);
+  const inputKind: VerificationInputKind = isBundle
+    ? es384Generation
+      ? "v6_bundle"
+      : "v4_bundle"
+    : isEnvelope
+      ? es384Generation
+        ? "v6_envelope"
+        : "v4_envelope"
       : "proof";
 
   let envelope = document;
   let members: readonly unknown[] = [];
   let bundleSizeExceeded = false;
-  if (inputKind === "v4_bundle") {
-    envelope = obj?.envelope;
-    members = Array.isArray(obj?.members) ? obj.members : [];
+  if (isBundle) {
+    envelope = obj.envelope;
+    members = Array.isArray(obj.members) ? obj.members : [];
     const envelopeForSize = isObject(envelope) ? envelope : null;
     const rawApprovals: unknown = envelopeForSize?.approvals;
     const approvalsCount = Array.isArray(rawApprovals)
@@ -247,10 +262,17 @@ export function verifyDocument(
     bundleSizeExceeded =
       members.length > MAX_BUNDLE_MEMBERS ||
       approvalsCount > MAX_BUNDLE_MEMBERS;
-    if (obj?.type === "hcs-witness-bundle" && obj.version !== 1) {
+    if (
+      obj.type === "hcs-witness-bundle" &&
+      obj.version !== 1 &&
+      obj.version !== 2
+    ) {
       pushErrorOnce(errors, "UNSUPPORTED_VERSION");
     }
-    if (!bundleSizeExceeded && !checkSchema(bundleSchema, document)) {
+    if (
+      !bundleSizeExceeded &&
+      !checkSchema(es384Generation ? bundleV2Schema : bundleSchema, document)
+    ) {
       pushErrorOnce(errors, "SCHEMA_INVALID");
     }
   }
@@ -312,10 +334,19 @@ export function verifyDocument(
       ? {}
       : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
   };
-  const authenticity =
+  const verifyTopLevel =
     inputKind === "proof"
-      ? verifyProof(document, keyset, verifyOpts)
-      : verifyProofV4(envelope, keyset, verifyOpts);
+      ? es384Generation
+        ? verifyProofV5
+        : verifyProof
+      : es384Generation
+        ? verifyProofV6
+        : verifyProofV4;
+  const authenticity = verifyTopLevel(
+    inputKind === "proof" ? document : envelope,
+    keyset,
+    verifyOpts,
+  );
   pushErrorsOnce(errors, authenticity.errors);
   const reasons = [...(authenticity.reasons ?? [])];
   const envelopeObject = isObject(envelope) ? envelope : null;
@@ -328,7 +359,7 @@ export function verifyDocument(
   let membersChecked = false;
   let membersCount = 0;
   let memberProofHasAuthenticityError = false;
-  if (inputKind === "v4_bundle" && !envelopeOnly) {
+  if (isBundle && !envelopeOnly) {
     membersChecked = true;
     membersCount = members.length;
     const chain = verifyBundleMembersDetailed(
@@ -351,10 +382,7 @@ export function verifyDocument(
   if (inputKind !== "proof") {
     if (envelopeOnly) {
       inconclusive.push("MEMBERS_NOT_VERIFIED");
-    } else if (
-      inputKind === "v4_envelope" &&
-      authenticity.errors.length === 0
-    ) {
+    } else if (isEnvelope && authenticity.errors.length === 0) {
       inconclusive.push("MEMBERS_REQUIRED");
     }
   }
@@ -414,10 +442,11 @@ export function verifyDocument(
   // échec, tous modes — une comparaison qui ne compare rien ne protège pas.
   let comparison: "not_compared" | "match" | "mismatch" = "not_compared";
   const compared: boolean[] = [];
+  const validKeyset = es384Generation ? isKeysetV2 : isKeyset;
   if (opts.comparisonKeyset !== undefined) {
     compared.push(
-      isKeyset(opts.comparisonKeyset) &&
-        isKeyset(keyset) &&
+      validKeyset(opts.comparisonKeyset) &&
+        validKeyset(keyset) &&
         keysetSha256(opts.comparisonKeyset) === keysetSha256(keyset),
     );
   }
@@ -486,7 +515,7 @@ export function verifyDocument(
           batchOpts,
         );
   const memberBatchReports: BatchSignatureReport[] = [];
-  if (inputKind === "v4_bundle" && !envelopeOnly) {
+  if (isBundle && !envelopeOnly) {
     for (const member of members) {
       if (opts.anchorKeys === undefined && !strict) {
         continue;
@@ -529,7 +558,7 @@ export function verifyDocument(
     execution_window: executionWindowReport(
       anchorTarget,
       referenceTime,
-      inputKind === "v4_bundle" && !envelopeOnly ? members : [],
+      isBundle && !envelopeOnly ? members : [],
     ),
     members: { checked: membersChecked, count: membersCount },
     anchor: anchor.report,

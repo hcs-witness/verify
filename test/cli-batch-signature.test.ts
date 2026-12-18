@@ -344,8 +344,8 @@ describe("CLI — signature de lot", () => {
       const envelope = JSON.parse(
         readFileSync("test/vectors/v4/valid-approved-2of2.json", "utf8"),
       ) as { envelope: Record<string, unknown> };
-      const doc = { ...envelope.envelope, v: 5 };
-      const proofPath = join(dir, "v5.json");
+      const doc = { ...envelope.envelope, v: 7 };
+      const proofPath = join(dir, "v7.json");
       writeFileSync(proofPath, JSON.stringify(doc));
       const r = run([proofPath, "--keys", KEYS, "--now", NOW.toISOString()]);
       expect(r.code).toBe(1);

@@ -1,6 +1,7 @@
 import { checkSchema, type JsonSchema } from "./check.js";
 import { RFC3339_UTC_PATTERN } from "./date.js";
 import { canonicalBytes } from "./jcs.js";
+import type { UnsignedProofV5, UnsignedProofV6 } from "./schema-v5.js";
 
 const ULID_CHARS = "[0-9A-HJKMNP-TV-Z]{26}";
 
@@ -9,7 +10,7 @@ const ulidString = (prefix: string): JsonSchema => ({
   pattern: `^${prefix}_${ULID_CHARS}$`,
 });
 
-const hex64: JsonSchema = { type: "string", pattern: "^[0-9a-f]{64}$" };
+export const hex64: JsonSchema = { type: "string", pattern: "^[0-9a-f]{64}$" };
 const b64url: JsonSchema = { type: "string", pattern: "^[A-Za-z0-9_-]+$" };
 const rfc3339Utc: JsonSchema = {
   type: "string",
@@ -147,7 +148,7 @@ const orgIdentitySchema: JsonSchema = {
  *  OBLIGATOIRES (la valeur peut être null quand le contrat le prévoit).
  *  Les références sont des identifiants opaques, jamais des adresses
  *  ni des noms (contrat H3). */
-const humanFactorV3Schema: JsonSchema = {
+export const humanFactorV3Schema: JsonSchema = {
   type: "object",
   required: [
     "method",
@@ -188,7 +189,7 @@ const ASSURANCE_CONTROLS = [
 /** Niveau de garantie déclaré par l'émetteur : le vérificateur contrôle
  *  la FORME, pas la véracité — un contrôle listé doit refléter une
  *  vérification réellement passée côté émetteur. */
-const assuranceSchema: JsonSchema = {
+export const assuranceSchema: JsonSchema = {
   type: "object",
   required: ["level", "controls"],
   additionalProperties: false,
@@ -212,7 +213,7 @@ const assuranceSchema: JsonSchema = {
   },
 };
 
-const unsignedProofProperties: Record<string, JsonSchema> = {
+export const unsignedProofProperties: Record<string, JsonSchema> = {
   v: {
     anyOf: [
       { const: 1, type: "number" },
@@ -253,7 +254,7 @@ const sigSchema: JsonSchema = {
   },
 };
 
-const anchorSchema: JsonSchema = {
+export const anchorSchema: JsonSchema = {
   type: "object",
   required: ["batch_id", "merkle_root", "leaf_index", "path"],
   additionalProperties: false,
@@ -315,7 +316,7 @@ const unsignedProofV3Properties: Record<string, JsonSchema> = {
   assurance: assuranceSchema,
 };
 
-const unsignedProofV3Required = [...unsignedProofRequired, "assurance"];
+export const unsignedProofV3Required = [...unsignedProofRequired, "assurance"];
 
 /** Schémas v1 et v2 — alias explicites du schéma historique, octet
  *  pour octet (le champ `v` du document sélectionne le schéma). */
@@ -383,7 +384,7 @@ const approvalV4Schema: JsonSchema = {
   },
 };
 
-const unsignedProofV4Properties: Record<string, JsonSchema> = {
+export const unsignedProofV4Properties: Record<string, JsonSchema> = {
   v: { const: 4, type: "number" },
   proof_id: { type: "string", minLength: 1 },
   tenant_id: { type: "string", minLength: 1 },
@@ -417,7 +418,7 @@ const unsignedProofV4Properties: Record<string, JsonSchema> = {
   expires_at: rfc3339Utc,
 };
 
-const unsignedProofV4Required = [
+export const unsignedProofV4Required = [
   "v",
   "proof_id",
   "tenant_id",
@@ -702,7 +703,7 @@ export function isUnsignedProof(value: unknown): value is UnsignedProof {
 
 /** Canonical JCS bytes of the proof without `sig` and `anchor` (SPEC §3). */
 export function signedPayload(
-  proof: UnsignedProof | UnsignedProofV4,
+  proof: UnsignedProof | UnsignedProofV4 | UnsignedProofV5 | UnsignedProofV6,
 ): Uint8Array {
   const unsigned = { ...proof } as Record<string, unknown>;
   delete unsigned.sig;

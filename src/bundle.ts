@@ -9,6 +9,7 @@ import {
   type VerifyErrorCode,
   type VerifyOptions,
 } from "./verify.js";
+import { verifyProofV5 } from "./verify-v5.js";
 
 export type BundleErrorCode =
   | "MEMBER_COUNT_MISMATCH"
@@ -91,7 +92,7 @@ function fingerprintOrNull(member: unknown): string | null {
 }
 
 /**
- * Vérifie la chaîne de liaison entre une enveloppe v4 et ses membres.
+ * Vérifie la chaîne de liaison entre une enveloppe v4 ou v6 et ses membres.
  * Depuis 2.4.2, cette liaison exige tenant_id, decision et approval_id :
  * tenant et approval doivent être identiques à ceux de l'enveloppe ou de
  * son entrée, et la décision des membres doit être cohérente avec celle
@@ -108,6 +109,7 @@ export function verifyBundleMembersDetailed(
   const errors: BundleErrorCode[] = [];
   const memberProofErrors: (readonly VerifyErrorCode[])[] = [];
   const env = recordOrEmpty(envelope) as {
+    v?: unknown;
     tenant_id?: unknown;
     decision?: unknown;
     action?: unknown;
@@ -118,6 +120,9 @@ export function verifyBundleMembersDetailed(
     approver_distinctness?: unknown;
     issued_at?: unknown;
   };
+  // Une enveloppe v6 n'admet que des membres v5, et une v4 que des v1-v3 :
+  // les deux générations ont des clés distinctes et ne se mélangent pas.
+  const verifyMember = env.v === 6 ? verifyProofV5 : verifyProof;
   const memberList: readonly unknown[] = members;
   if (!Array.isArray(members)) {
     return {
@@ -222,7 +227,7 @@ export function verifyBundleMembersDetailed(
     if (fingerprintOrNull(rawMember) !== entry.sha256) {
       pushErrorOnce(errors, "MEMBER_SHA256_MISMATCH");
     }
-    const result = verifyProof(rawMember, keyset, {
+    const result = verifyMember(rawMember, keyset, {
       ...(opts.now === undefined ? {} : { now: opts.now }),
       ...(opts.expectedKeysetSha256 === undefined
         ? {}
