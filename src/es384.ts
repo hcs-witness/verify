@@ -55,12 +55,36 @@ export function verifyEs384(
   payload: Uint8Array,
   key: { readonly x: string; readonly y: string },
 ): Es384Outcome {
+  return verifyEs384Core(signature, payload, key, true);
+}
+
+/**
+ * Variante sans l'exigence low-S : réservée au jeton BrowserGuard des
+ * preuves v7, signé par jose sans normalisation. Les signatures Witness
+ * passent toujours par verifyEs384, strictement low-S. Retourne
+ * uniquement "ok" ou "invalid" : les deux formes de s sont acceptées.
+ */
+export function verifyEs384AnyS(
+  signature: string,
+  payload: Uint8Array,
+  key: { readonly x: string; readonly y: string },
+): "ok" | "invalid" {
+  const outcome = verifyEs384Core(signature, payload, key, false);
+  return outcome === "ok" ? "ok" : "invalid";
+}
+
+function verifyEs384Core(
+  signature: string,
+  payload: Uint8Array,
+  key: { readonly x: string; readonly y: string },
+  enforceLowS: boolean,
+): Es384Outcome {
   const sig = b64urlToBytes(signature);
   if (sig?.length !== ES384_SIG_BYTES) return "invalid";
   const r = toBigInt(sig.subarray(0, COORD_BYTES));
   const s = toBigInt(sig.subarray(COORD_BYTES));
   if (r < 1n || r >= N || s < 1n || s >= N) return "invalid";
-  if (s > HALF_N) return "high_s";
+  if (enforceLowS && s > HALF_N) return "high_s";
   try {
     const pub = createPublicKey({
       key: { kty: "EC", crv: "P-384", x: key.x, y: key.y },

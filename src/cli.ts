@@ -33,6 +33,7 @@ import {
   type ProofV5,
   type ProofV6,
 } from "./schema-v5.js";
+import { isProofV7, type ProofV7 } from "./schema-v7.js";
 
 const USAGE =
   "Usage: hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> " +
@@ -333,8 +334,8 @@ type CliVerificationReport = Omit<VerificationReport, "verdict" | "errors"> & {
 };
 
 interface PolicyTarget {
-  readonly topLevel: Proof | ProofV4 | ProofV5 | ProofV6;
-  readonly members: readonly (Proof | ProofV5)[];
+  readonly topLevel: Proof | ProofV4 | ProofV5 | ProofV6 | ProofV7;
+  readonly members: readonly (Proof | ProofV5 | ProofV7)[];
 }
 
 function policyTarget(
@@ -342,7 +343,7 @@ function policyTarget(
   report: Pick<VerificationReport, "input_kind">,
 ): PolicyTarget | null {
   if (report.input_kind === "proof") {
-    return isProof(document) || isProofV5(document)
+    return isProof(document) || isProofV5(document) || isProofV7(document)
       ? { topLevel: document, members: [] }
       : null;
   }
@@ -357,9 +358,10 @@ function policyTarget(
   if (!isWitnessBundle(document) && !isWitnessBundleV2(document)) {
     return null;
   }
-  const members: (Proof | ProofV5)[] = [];
+  const members: (Proof | ProofV5 | ProofV7)[] = [];
   for (const member of document.members) {
-    if (!isProof(member) && !isProofV5(member)) return null;
+    if (!isProof(member) && !isProofV5(member) && !isProofV7(member))
+      return null;
     members.push(member);
   }
   return { topLevel: document.envelope, members };
@@ -525,7 +527,8 @@ if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
     };
     // Plafond de la liste v2, contrôlé sur les octets du fichier : les
     // entrées d'algorithme inconnu ont un contenu libre.
-    const usesKeysetV2 = obj?.v === 5 || obj?.v === 6 || obj?.version === 2;
+    const usesKeysetV2 =
+      obj?.v === 5 || obj?.v === 6 || obj?.v === 7 || obj?.version === 2;
     const keysTooLarge =
       usesKeysetV2 && statSync(opts.keys).size > KEYSET_V2_MAX_BYTES;
     const verificationReport = verifyDocument(
@@ -627,7 +630,7 @@ if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
       // la preuve est valide.
       const presence =
         report.input_kind === "proof" &&
-        (isProof(document) || isProofV5(document))
+        (isProof(document) || isProofV5(document) || isProofV7(document))
           ? document.presence
           : undefined;
       if (presence !== undefined) {
@@ -636,6 +639,19 @@ if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
           "challenge" in presence
             ? `presence: measured, not yet rated (challenge: ${presence.challenge.kind}${synced ? ", synced passkey" : ""})`
             : `presence: measured, not yet rated${synced ? " (synced passkey)" : ""}`,
+        );
+      }
+
+      // Attestation BrowserGuard (v7) : faits affichés uniquement —
+      // présence, kid de la clé figée, instant de consommation. `sub`
+      // n'est jamais affiché : pseudonyme inutile à la vérification.
+      const bg =
+        report.input_kind === "proof" && isProofV7(document)
+          ? document.browserguard_presence
+          : undefined;
+      if (bg !== undefined) {
+        writeOutputLine(
+          `browserguard presence: attested (key kid: ${bg.jwk.kid}, consumed at: ${bg.consumed_at})${authMention}`,
         );
       }
 
