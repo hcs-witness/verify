@@ -12,7 +12,7 @@ import type { BrowserGuardPresence } from "../src/index.js";
  *  exactement comme la route d'émission, clé de test) doit être
  *  accepté par le paquet. Toute dérive de la forme `presence` côté
  *  émetteur fait échouer ce test — c'est la garde contre l'écart
- *  corrigé en 2.6.0 (champs inventés human_likeness et consorts). */
+ *  corrigé avant la publication de la 2.6.1 (champs inventés human_likeness et consorts). */
 
 const HVA = process.env.HVA_REPO ?? "";
 const repoPresent = existsSync(`${HVA}/src/routes/shared/behaviorScoring.ts`);

@@ -4,7 +4,9 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [2.6.0] - 2026-12-22
+## [2.6.1] - 2026-12-22
+
+La version 2.6.0 n'a jamais été publiée sur npm : son tag a été posé avant la fusion, et les tags de ce dépôt sont immuables. La 2.6.1 en reprend exactement le contenu.
 
 ### Added
 
