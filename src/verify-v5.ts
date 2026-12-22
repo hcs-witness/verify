@@ -19,6 +19,7 @@ import {
   type ProofV5,
   type ProofV6,
 } from "./schema-v5.js";
+import type { ProofV7 } from "./schema-v7.js";
 import {
   assuranceReasons,
   type VerifyErrorCode,
@@ -55,8 +56,8 @@ function verifyMlDsa65(
  * n'est exécutée sur une entrée non validée. Ensuite les erreurs
  * s'accumulent.
  */
-function verifySigned(
-  p: ProofV5 | ProofV6,
+export function verifySigned(
+  p: ProofV5 | ProofV6 | ProofV7,
   keyset: unknown,
   opts: VerifyOptions | undefined,
 ): VerifyResult {
@@ -119,7 +120,7 @@ function verifySigned(
     pushErrorOnce(errors, "MLDSA_SIG_INVALID");
   }
 
-  if (p.v === 5 && errors.length === authErrorsStart) {
+  if ((p.v === 5 || p.v === 7) && errors.length === authErrorsStart) {
     reasons.push(...assuranceReasons(p.human_factor, p.assurance));
     if (reasons.length > 0) pushErrorOnce(errors, "ASSURANCE_INCONSISTENT");
   }

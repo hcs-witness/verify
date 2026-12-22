@@ -10,6 +10,7 @@ import {
   type VerifyOptions,
 } from "./verify.js";
 import { verifyProofV5 } from "./verify-v5.js";
+import { verifyProofV7 } from "./verify-v7.js";
 
 export type BundleErrorCode =
   | "MEMBER_COUNT_MISMATCH"
@@ -120,9 +121,16 @@ export function verifyBundleMembersDetailed(
     approver_distinctness?: unknown;
     issued_at?: unknown;
   };
-  // Une enveloppe v6 n'admet que des membres v5, et une v4 que des v1-v3 :
+  // Une enveloppe v6 n'admet que des membres v5 ou v7 (même génération
+  // ES384 — v7 est v5 plus un champ optionnel), et une v4 que des v1-v3 :
   // les deux générations ont des clés distinctes et ne se mélangent pas.
-  const verifyMember = env.v === 6 ? verifyProofV5 : verifyProof;
+  const verifyMember =
+    env.v === 6
+      ? (member: unknown, ks: unknown, o: VerifyOptions) =>
+          recordOrEmpty(member).v === 7
+            ? verifyProofV7(member, ks, o)
+            : verifyProofV5(member, ks, o)
+      : verifyProof;
   const memberList: readonly unknown[] = members;
   if (!Array.isArray(members)) {
     return {

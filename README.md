@@ -42,10 +42,10 @@ The input file may be:
 
 Two proof generations coexist, each with its own key list:
 
-| Document                        | Signatures        | Key list published by the service       |
-| ------------------------------- | ----------------- | --------------------------------------- |
-| `v` 1 to 4, bundle `version` 1  | ES256 + ML-DSA-65 | `/.well-known/hcs-witness-keys.json`    |
-| `v` 5 and 6, bundle `version` 2 | ES384 + ML-DSA-65 | `/.well-known/hcs-witness-keys-v2.json` |
+| Document                       | Signatures        | Key list published by the service       |
+| ------------------------------ | ----------------- | --------------------------------------- |
+| `v` 1 to 4, bundle `version` 1 | ES256 + ML-DSA-65 | `/.well-known/hcs-witness-keys.json`    |
+| `v` 5 to 7, bundle `version` 2 | ES384 + ML-DSA-65 | `/.well-known/hcs-witness-keys-v2.json` |
 
 The lists share no key, and the ML-DSA-65 signatures use different
 contexts (`gateguard:proof:v1`, `hcs-witness:proof:v2`). With the wrong
@@ -397,7 +397,7 @@ de clés, puis exige :
 - la correspondance de l'action, du contexte et du texte affiché,
   chacun donné en clair ou par `{ sha256: "<64 hex minuscules>" }` ;
 - le quorum de l'exécutant : `requiredApprovals: 1` exige une preuve
-  individuelle (v1-v3 ou v5) ; de 2 à 5 exige un bundle complet dont
+  individuelle (v1-v3, v5 ou v7) ; de 2 à 5 exige un bundle complet dont
   `required_approvals` et le nombre de membres approuvés distincts
   atteignent le quorum. Une enveloppe seule est toujours refusée
   avec `ENVELOPE_ONLY` ;
@@ -897,8 +897,9 @@ target is zero and the header cannot be accepted.
 
 ## Proof format and compatibility
 
-- Format versions `v:1`, `v:2`, `v:3` and `v:4` are supported. The
-  package version is **independent** of the proof-format version.
+- Format versions `v:1`, `v:2`, `v:3`, `v:4`, `v:5`, `v:6` and `v:7`
+  are supported. The package version is **independent** of the
+  proof-format version.
 - `presence` appeared in v2; it is signed but **never** used for
   cryptographic validity and is reported for information only.
 - v3 adds a mandatory enrollment history under `human_factor` and a
@@ -910,6 +911,22 @@ target is zero and the header cannot be accepted.
   `enrollment_code_verified_but_flag_false`, or
   `confirmed_at_before_enrolled_at`).
 - v4 is the multi-approver envelope format described above.
+- v7 is v5 plus an optional `browserguard_presence` field (never `null`,
+  never empty): a BrowserGuard presence attestation consumed and verified
+  by the issuer at decision time, entirely under the issuer signature. It
+  carries the raw JWT, the complete ES384 public JWK frozen at consumption
+  time (the emitter rotates keys out of its public JWKS after 24 h), the
+  five verified claims (`sub`, `presence` as received, `iat`, `exp`,
+  `jti` — no `iss`, no `aud`, no `nonce`) and `consumed_at`. Verification
+  is fully offline against the frozen key: the token signature is checked
+  with both forms of `s` accepted (the emitter signs without low-S
+  normalization, unlike issuer signatures which remain strict low-S),
+  header and key must be coherent, decoded claims must match the recorded
+  claims exactly, and `consumed_at` must fall inside the token validity
+  window widened by an explicit **60-second tolerance on both sides** —
+  the two clocks differ. Token expiry itself is never checked: proofs are
+  long-lived. Failures report `BROWSERGUARD_ATTESTATION_INVALID` with a
+  precise reason. An envelope v6 accepts v5 and v7 members.
 - Schema selection is driven by `v`; an unknown version is rejected with
   `UNSUPPORTED_VERSION`. `proofV1Schema`/`proofV2Schema` remain
   byte-for-byte compatible with previously emitted proofs.

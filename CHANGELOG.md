@@ -4,6 +4,43 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.6.0] - 2026-12-22
+
+### Added
+
+- Preuve individuelle v7 : identique à v5, plus un champ optionnel
+  `browserguard_presence` — attestation de présence BrowserGuard
+  consommée et vérifiée par l'émetteur de preuves au moment de la
+  décision, tout entier sous la signature Witness. Schémas fermés
+  `proofV7Schema` et `unsignedProofV7Schema`, gardes `isProofV7` et
+  `isUnsignedProofV7`, types `ProofV7` et `UnsignedProofV7`, fonction
+  directe `verifyProofV7`. Prise en charge dans `verifyDocument`,
+  `verifyBeforeExecute` et la CLI ; une enveloppe v6 admet des membres
+  v5 et v7.
+- Vérification hors ligne de l'attestation contre la clé publique JWK
+  figée dans la preuve — rotation de clé couverte : la clé absente du
+  JWKS public de l'émetteur n'empêche aucune vérification. Signature du
+  jeton contrôlée en acceptant les deux formes de `s` (l'émetteur signe
+  sans normalisation low-S) ; les signatures Witness restent strictement
+  low-S. Concordance exacte des claims, cohérence en-tête/clé, forme des
+  claims, aucun contrôle d'expiration ni de `iss`/`aud`. Cohérence de
+  `consumed_at` dans la fenêtre du jeton élargie d'une tolérance
+  explicite de 60 secondes de chaque côté
+  (`BROWSERGUARD_CLOCK_TOLERANCE_SECONDS`), les deux horloges étant
+  distinctes.
+- Code d'erreur `BROWSERGUARD_ATTESTATION_INVALID`, accumulé avec un
+  motif précis dans `reasons`.
+- CLI : les faits de l'attestation affichés sont sa présence, le `kid`
+  de la clé figée et `consumed_at` ; `sub` n'est jamais affiché.
+- Vecteur figé `test/vectors/proof-v7-valid.json` avec sa liste de clés
+  de test et la clé d'émission de test de l'attestation.
+
+### Changed
+
+- Rien pour les preuves v1 à v6 : leurs verdicts sont inchangés, la
+  comparaison octet pour octet avec la sortie de la 2.5.0 publiée figure
+  dans le rapport du lot.
+
 ## [2.5.0] - 2026-12-19
 
 ### Added
