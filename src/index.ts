@@ -111,6 +111,22 @@ export {
   ML_DSA_CONTEXT_V2,
 } from "./verify-v5.js";
 export {
+  proofV7Schema,
+  unsignedProofV7Schema,
+  browserguardPresenceSchema,
+  isProofV7,
+  isUnsignedProofV7,
+  type BrowserGuardPresence,
+  type BrowserGuardPresenceClaims,
+  type ProofV7,
+  type UnsignedProofV7,
+} from "./schema-v7.js";
+export {
+  verifyProofV7,
+  browserguardPresenceReasons,
+  BROWSERGUARD_CLOCK_TOLERANCE_SECONDS,
+} from "./verify-v7.js";
+export {
   isKeysetV2,
   retainedKeysV2,
   KEYSET_V2_MAX_BYTES,

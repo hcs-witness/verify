@@ -30,6 +30,7 @@ import { bundleSchema, MAX_BUNDLE_MEMBERS } from "./schema.js";
 import { bundleV2Schema } from "./schema-v5.js";
 import { verifyProofV4 } from "./verify-v4.js";
 import { verifyProofV5, verifyProofV6 } from "./verify-v5.js";
+import { verifyProofV7 } from "./verify-v7.js";
 import {
   verifyProof,
   type VerifyErrorCode,
@@ -212,7 +213,7 @@ function anchorReport(proof: unknown) {
 
 /**
  * Point d'entrée de vérification hors ligne : preuve individuelle
- * v1-v3 ou v5, enveloppe v4 ou v6, ou bundle autoportant. Ne jette jamais pour
+ * v1-v3, v5 ou v7, enveloppe v4 ou v6, ou bundle autoportant. Ne jette jamais pour
  * un document JSON invalide ; les exceptions internes ne sont pas
  * converties en verdict métier.
  */
@@ -235,7 +236,7 @@ export function verifyDocument(
   // v5-v6 (ES384, liste de clés v2). Jamais de mélange entre les deux.
   const es384Generation = looksLikeBundle
     ? obj.version === 2
-    : obj?.v === 5 || obj?.v === 6;
+    : obj?.v === 5 || obj?.v === 6 || obj?.v === 7;
   const isBundle = looksLikeBundle;
   const isEnvelope = !isBundle && (obj?.v === 4 || obj?.v === 6);
   const inputKind: VerificationInputKind = isBundle
@@ -334,10 +335,16 @@ export function verifyDocument(
       ? {}
       : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
   };
+  // Les preuves individuelles de la génération ES384 se répartissent
+  //  par version exacte : v5 ou v7 (v7 = v5 + attestation optionnelle).
+  const verifyIndividual = (doc: unknown, ks: unknown, o: VerifyOptions) =>
+    isObject(doc) && doc.v === 7
+      ? verifyProofV7(doc, ks, o)
+      : verifyProofV5(doc, ks, o);
   const verifyTopLevel =
     inputKind === "proof"
       ? es384Generation
-        ? verifyProofV5
+        ? verifyIndividual
         : verifyProof
       : es384Generation
         ? verifyProofV6

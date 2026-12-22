@@ -18,6 +18,7 @@ import {
   type ProofV5,
   type ProofV6,
 } from "./schema-v5.js";
+import { isProofV7, type ProofV7 } from "./schema-v7.js";
 
 export type GateCode =
   | DocumentErrorCode
@@ -174,11 +175,11 @@ function deny(
 }
 
 type ExecutionTarget =
-  | { readonly kind: "proof"; readonly proof: Proof | ProofV5 }
+  | { readonly kind: "proof"; readonly proof: Proof | ProofV5 | ProofV7 }
   | {
       readonly kind: "bundle";
       readonly envelope: ProofV4 | ProofV6;
-      readonly members: readonly (Proof | ProofV5)[];
+      readonly members: readonly (Proof | ProofV5 | ProofV7)[];
     };
 
 function executionTarget(
@@ -186,16 +187,17 @@ function executionTarget(
   report: VerificationReport,
 ): ExecutionTarget | null {
   if (report.input_kind === "proof") {
-    return isProof(document) || isProofV5(document)
+    return isProof(document) || isProofV5(document) || isProofV7(document)
       ? { kind: "proof", proof: document }
       : null;
   }
   if (!isWitnessBundle(document) && !isWitnessBundleV2(document)) {
     return null;
   }
-  const members: (Proof | ProofV5)[] = [];
+  const members: (Proof | ProofV5 | ProofV7)[] = [];
   for (const member of document.members) {
-    if (!isProof(member) && !isProofV5(member)) return null;
+    if (!isProof(member) && !isProofV5(member) && !isProofV7(member))
+      return null;
     members.push(member);
   }
   return { kind: "bundle", envelope: document.envelope, members };

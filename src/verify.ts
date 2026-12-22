@@ -47,7 +47,8 @@ export type VerifyErrorCode =
   | "ES384_HIGH_S"
   | "KEY_NOT_VALID_AT_ISSUANCE"
   | "PROOF_EXPIRED"
-  | "TIMESTAMPS_INCOHERENT";
+  | "TIMESTAMPS_INCOHERENT"
+  | "BROWSERGUARD_ATTESTATION_INVALID";
 
 export interface VerifyResult {
   readonly valid: boolean;
