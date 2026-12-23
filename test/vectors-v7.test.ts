@@ -35,6 +35,6 @@ describe("vecteur v7 figé", () => {
     const bg = (vector as Record<string, unknown>)
       .browserguard_presence as Record<string, unknown>;
     const claims = bg.claims as Record<string, unknown>;
-    expect(String(claims.sub)).toMatch(/^pc1_a{43}$/);
+    expect(String(claims.sub)).toMatch(/^pi1_a{43}$/);
   });
 });

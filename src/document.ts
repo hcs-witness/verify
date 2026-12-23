@@ -30,11 +30,15 @@ import { bundleSchema, MAX_BUNDLE_MEMBERS } from "./schema.js";
 import { bundleV2Schema } from "./schema-v5.js";
 import { verifyProofV4 } from "./verify-v4.js";
 import { verifyProofV5, verifyProofV6 } from "./verify-v5.js";
-import { verifyProofV7 } from "./verify-v7.js";
+import {
+  assertValidPresenceVerifyOptions,
+  verifyProofV7,
+} from "./verify-v7.js";
 import {
   verifyProof,
   type VerifyErrorCode,
   type VerifyOptions,
+  type VerifyWarningCode,
 } from "./verify.js";
 
 export type Verdict = "VALID" | "INVALID" | "INCONCLUSIVE";
@@ -113,7 +117,7 @@ export interface VerificationReport {
     readonly comparison: "not_compared" | "match" | "mismatch";
   };
   /** Avertissements non bloquants — la signature de lot en retard en est. */
-  readonly warnings: readonly BatchSignatureWarningCode[];
+  readonly warnings: readonly (BatchSignatureWarningCode | VerifyWarningCode)[];
 }
 
 export interface VerifyDocumentOptions extends VerifyOptions {
@@ -167,6 +171,7 @@ function isSha256Reference(value: unknown): boolean {
 
 function assertVerifyDocumentOptions(opts: VerifyDocumentOptions): void {
   assertValidNow(opts.now, "verifyDocument");
+  assertValidPresenceVerifyOptions(opts, "verifyDocument");
   assertFiniteNonNegativeDuration(
     opts.batchSigGraceMs,
     "verifyDocument",
@@ -334,6 +339,15 @@ export function verifyDocument(
     ...(opts.expectedKeysetSha256 === undefined
       ? {}
       : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
+    ...(opts.expectedAudiences === undefined
+      ? {}
+      : { expectedAudiences: opts.expectedAudiences }),
+    ...(opts.additionalPresenceKeys === undefined
+      ? {}
+      : { additionalPresenceKeys: opts.additionalPresenceKeys }),
+    ...(opts.requirePresenceAttestation === undefined
+      ? {}
+      : { requirePresenceAttestation: opts.requirePresenceAttestation }),
   };
   // Les preuves individuelles de la génération ES384 se répartissent
   //  par version exacte : v5 ou v7 (v7 = v5 + attestation optionnelle).
@@ -356,6 +370,10 @@ export function verifyDocument(
   );
   pushErrorsOnce(errors, authenticity.errors);
   const reasons = [...(authenticity.reasons ?? [])];
+  const documentWarnings: VerifyWarningCode[] = [];
+  for (const warning of authenticity.warnings ?? []) {
+    if (!documentWarnings.includes(warning)) documentWarnings.push(warning);
+  }
   const envelopeObject = isObject(envelope) ? envelope : null;
   const proofId =
     authenticity.proof_id ??
@@ -379,6 +397,11 @@ export function verifyDocument(
       (memberErrors) => memberErrors.some((code) => code !== "PROOF_EXPIRED"),
     );
     pushErrorsOnce(errors, chain.errors);
+    for (const warning of chain.warnings ?? []) {
+      if (!documentWarnings.includes(warning)) {
+        documentWarnings.push(warning);
+      }
+    }
     for (const member of members) {
       if (verifyAnchor(member).status === "invalid") {
         pushErrorOnce(errors, "MEMBER_ANCHOR_INVALID");
@@ -425,7 +448,9 @@ export function verifyDocument(
   }
 
   // --- ADR 0078 : clés d'ancrage, confrontation des sources, signature de lot.
-  const warnings: BatchSignatureWarningCode[] = [];
+  const warnings: (BatchSignatureWarningCode | VerifyWarningCode)[] = [
+    ...documentWarnings,
+  ];
   const strict = opts.strict === true;
   let anchorKeyset;
   let anchorKeysetOrigin: VerificationReport["keys"]["anchor_keyset_origin"] =

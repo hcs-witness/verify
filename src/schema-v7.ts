@@ -87,14 +87,17 @@ const presenceClaimsSchema: JsonSchema = {
 };
 
 /* Claims vérifiés du jeton, aucun autre : ni `iss`, ni `aud`, ni
- *  `nonce` — la liaison à l'approbation est un fait vérifié par
- *  Witness à la consommation et signé par lui. */
+ *  `nonce` — le jeton brut, figé dans la preuve, les porte déjà. La
+ *  liaison à l'approbation est vérifiable hors ligne : le claim
+ *  `nonce` du jeton doit être exactement base64url(SHA-256(JCS(
+ *  ["hcs-witness-nonce-v1", approval_id, nonce_salt]))) recomposé
+ *  avec l'approval_id signé de la preuve et le sel inscrit. */
 const attestationClaimsSchema: JsonSchema = {
   type: "object",
   required: ["sub", "presence", "iat", "exp", "jti"],
   additionalProperties: false,
   properties: {
-    sub: { type: "string", pattern: "^pc1_[A-Za-z0-9_-]{43}$" },
+    sub: { type: "string", pattern: "^pi1_[A-Za-z0-9_-]{43}$" },
     presence: presenceClaimsSchema,
     iat: { type: "integer", minimum: 0 },
     exp: { type: "integer", minimum: 0 },
@@ -106,6 +109,15 @@ const attestationClaimsSchema: JsonSchema = {
   },
 };
 
+/** Sel de liaison jeton ↔ approbation : 32 octets en base64url
+ *  canonique (43 caractères, sans padding, bits finaux nuls : dix
+ *  groupes de quatre puis deux caractères libres et un dernier dont
+ *  les deux bits de poids faible sont nuls). Le nonce du jeton est
+ *  base64url(SHA-256(JCS(["hcs-witness-nonce-v1", approval_id, sel])))
+ *  recomposable hors ligne, voir verify-v7.ts. */
+const NONCE_SALT_PATTERN =
+  "^([A-Za-z0-9_-]{4}){10}[A-Za-z0-9_-]{2}[AEIMQUYcgkosw048]$";
+
 /** Attestation de présence BrowserGuard inscrite dans la preuve.
  *  `consumed_at` est l'instant de consommation selon l'horloge de
  *  Witness ; la cohérence avec la fenêtre du jeton est contrôlée à la
@@ -113,7 +125,7 @@ const attestationClaimsSchema: JsonSchema = {
  *  horloges étant distinctes (voir verify-v7.ts). */
 export const browserguardPresenceSchema: JsonSchema = {
   type: "object",
-  required: ["token", "jwk", "claims", "consumed_at"],
+  required: ["token", "jwk", "claims", "consumed_at", "nonce_salt"],
   additionalProperties: false,
   properties: {
     token: tokenSchema,
@@ -122,6 +134,14 @@ export const browserguardPresenceSchema: JsonSchema = {
     consumed_at: {
       type: "string",
       pattern: RFC3339_UTC_PATTERN,
+    },
+    /* Sel du nonce d'attestation émis par Witness pour cette
+     *  approbation. La liaison jeton ↔ approbation est vérifiable
+     *  hors ligne en recomposant le nonce avec l'approval_id signé
+     *  de la preuve et en le comparant au claim `nonce` du jeton. */
+    nonce_salt: {
+      type: "string",
+      pattern: NONCE_SALT_PATTERN,
     },
   },
 };
@@ -196,6 +216,7 @@ export interface BrowserGuardPresence {
   };
   claims: BrowserGuardPresenceClaims;
   consumed_at: string;
+  nonce_salt: string;
 }
 
 export interface UnsignedProofV7 extends Omit<UnsignedProofV5, "v"> {

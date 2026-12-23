@@ -19,6 +19,8 @@ import {
   type ProofV6,
 } from "./schema-v5.js";
 import { isProofV7, type ProofV7 } from "./schema-v7.js";
+import type { PinnedPresenceKey } from "./presence-keys.js";
+import { assertValidPresenceVerifyOptions } from "./verify-v7.js";
 
 export type GateCode =
   | DocumentErrorCode
@@ -31,7 +33,8 @@ export type GateCode =
   | "PROOF_TOO_OLD"
   | "ISSUED_IN_FUTURE"
   | "ALREADY_USED"
-  | "REPLAY_GUARD_ERROR";
+  | "REPLAY_GUARD_ERROR"
+  | "BROWSERGUARD_SELF_DECLARED_KEY";
 
 export interface ReplayGuard {
   consumeOnce(keys: readonly string[], retainUntil: Date): Promise<boolean>;
@@ -53,6 +56,27 @@ export interface VerifyBeforeExecuteOptions {
   readonly replay: ReplayGuard;
   readonly now?: Date;
   readonly clockSkewSeconds?: number;
+  /** Audiences admises pour l'attestation BrowserGuard d'une preuve
+   *  v7, transmises telles quelles à verifyDocument. Par défaut
+   *  l'audience du service Witness public. À passer pour une instance
+   *  Witness autre que la publique. */
+  readonly expectedAudiences?: readonly string[];
+  /** Par défaut une attestation BrowserGuard signée par une clé absente
+   *  de la liste épinglée fait REFUSER l'exécution : la clé figée dans
+   *  la preuve n'est alors qu'une auto-déclaration, inacceptable au
+   *  moment d'exécuter une action. Passer true pour n'en faire qu'un
+   *  avertissement (le rapport le porte toujours). */
+  readonly allowSelfDeclaredPresenceKey?: boolean;
+  /** Clés HCS Presence reconnues en plus de la liste épinglée,
+   *  transmises telles quelles à verifyDocument, pour reconnaître
+   *  une clé nouvelle avant qu'une version du vérificateur l'épingle.
+   *  Même format et mêmes gardes que les entrées épinglées. */
+  readonly additionalPresenceKeys?: readonly PinnedPresenceKey[];
+  /** Exigence d'une attestation BrowserGuard, transmise telle quelle
+   *  à verifyDocument : à true, une preuve sans bloc
+   *  browserguard_presence est refusée (v7 sans bloc, v1 à v6 qui ne
+   *  peuvent pas en porter). Booléen strict, false par défaut. */
+  readonly requirePresenceAttestation?: boolean;
 }
 
 export type VerifyBeforeExecuteResult =
@@ -61,6 +85,10 @@ export type VerifyBeforeExecuteResult =
       readonly proof_id: string;
       readonly approval_ids: string[];
       readonly issued_at: string;
+      /** Avertissements du rapport de vérification : jamais un ALLOW
+       *  silencieux quand la preuve en porte (ex. attestation sous clé
+       *  auto-déclarée acceptée par option). Vide sinon. */
+      readonly warnings: VerificationReport["warnings"];
     }
   | {
       readonly allow: false;
@@ -149,6 +177,13 @@ function validateOptions(opts: VerifyBeforeExecuteOptions): {
     throw new TypeError("replay.consumeOnce must be a function");
   }
   assertValidNow(opts.now, "verifyBeforeExecute");
+  assertValidPresenceVerifyOptions(opts, "verifyBeforeExecute");
+  if (
+    opts.allowSelfDeclaredPresenceKey !== undefined &&
+    typeof opts.allowSelfDeclaredPresenceKey !== "boolean"
+  ) {
+    throw new TypeError("allowSelfDeclaredPresenceKey must be a boolean");
+  }
   const now = opts.now ?? new Date();
   const clockSkewSeconds = opts.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
   if (
@@ -214,6 +249,15 @@ export async function verifyBeforeExecute(
   const report = verifyDocument(document, opts.keyset, {
     now,
     expectedKeysetSha256: opts.expectedKeysetSha256,
+    ...(opts.expectedAudiences === undefined
+      ? {}
+      : { expectedAudiences: opts.expectedAudiences }),
+    ...(opts.additionalPresenceKeys === undefined
+      ? {}
+      : { additionalPresenceKeys: opts.additionalPresenceKeys }),
+    ...(opts.requirePresenceAttestation === undefined
+      ? {}
+      : { requirePresenceAttestation: opts.requirePresenceAttestation }),
     binding: {
       action: expect.action,
       context: expect.context,
@@ -240,6 +284,16 @@ export async function verifyBeforeExecute(
   }
 
   const codes: GateCode[] = [];
+  /* Une attestation signée par une clé absente de la liste épinglée
+   *  n'est qu'une auto-déclaration : refus à l'exécution, sauf option
+   *  explicite. L'avertissement du rapport reste porté dans tous les
+   *  cas ; verifyDocument, lui, n'en fait jamais une erreur. */
+  if (
+    opts.allowSelfDeclaredPresenceKey !== true &&
+    report.warnings.includes("BROWSERGUARD_SELF_DECLARED_KEY")
+  ) {
+    codes.push("BROWSERGUARD_SELF_DECLARED_KEY");
+  }
   const nowMs = now.getTime();
   let proofId: string;
   let approvalIds: string[];
@@ -331,6 +385,7 @@ export async function verifyBeforeExecute(
       proof_id: proofId,
       approval_ids: approvalIds,
       issued_at: issuedAt,
+      warnings: report.warnings,
     };
   }
   return deny(

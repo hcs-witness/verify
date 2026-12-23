@@ -20,6 +20,10 @@ import {
 } from "./document.js";
 import { KEYSET_V2_MAX_BYTES } from "./keyset-v2.js";
 import {
+  assertValidPresenceKeyEntry,
+  type PinnedPresenceKey,
+} from "./presence-keys.js";
+import {
   isProof,
   isProofV4,
   isWitnessBundle,
@@ -46,7 +50,8 @@ const USAGE =
   "[--compare-keys <keys.json>] [--compare-anchor-keys <anchor-keys.json>] " +
   "[--key-origin <pinned|publication|export_snapshot>] " +
   "[--anchor-key-origin <pinned|publication|export_snapshot>] " +
-  "[--block-header <hex|path.json>] [--block-header-origin <pinned|publication|export_snapshot>]";
+  "[--block-header <hex|path.json>] [--block-header-origin <pinned|publication|export_snapshot>] " +
+  "[--audience <url>] [--presence-key <key.json>] [--require-presence]";
 
 class UsageError extends Error {}
 
@@ -79,6 +84,9 @@ interface CliArgs {
   anchorKeyOrigin?: "pinned" | "publication" | "export_snapshot";
   blockHeader?: string;
   blockHeaderOrigin?: "pinned" | "publication" | "export_snapshot";
+  audience?: string;
+  presenceKeys: string[];
+  requirePresence: boolean;
 }
 
 function parseOrigin(
@@ -104,6 +112,8 @@ function parseArgs(args: string[]): CliArgs {
     requireAnchor: false,
     json: false,
     strict: false,
+    presenceKeys: [],
+    requirePresence: false,
   };
   let proof: string | undefined;
   const next = (i: number, flag: string): string => {
@@ -127,6 +137,18 @@ function parseArgs(args: string[]): CliArgs {
         throw new UsageError("invalid --expected-keyset-sha256 value");
       }
       out.expectedKeysetSha256 = value;
+      i += 1;
+    } else if (a === "--require-presence") {
+      out.requirePresence = true;
+    } else if (a === "--presence-key") {
+      out.presenceKeys.push(next(i, a));
+      i += 1;
+    } else if (a === "--audience") {
+      const value = next(i, a);
+      if (value.length === 0 || value.length > 256) {
+        throw new UsageError("invalid --audience value");
+      }
+      out.audience = value;
       i += 1;
     } else if (a === "--action") {
       out.action = next(i, a);
@@ -487,6 +509,25 @@ if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
             displayText: opts.display ?? "",
           };
 
+    /* Clés HCS Presence additionnelles : chaque fichier porte une
+     *  entrée { kid, jwk, iss } ou un tableau d'entrées, au même
+     *  format et sous les mêmes gardes que la liste épinglée. Une
+     *  entrée incohérente est rejetée avant toute vérification. */
+    const presenceKeys: PinnedPresenceKey[] = [];
+    for (const path of opts.presenceKeys) {
+      const parsed: unknown = loadJson(path, integrity);
+      const entries = Array.isArray(parsed) ? parsed : [parsed];
+      for (const entry of entries) {
+        try {
+          assertValidPresenceKeyEntry(entry, `--presence-key ${path}`);
+        } catch (error) {
+          throw new UsageError(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        presenceKeys.push(entry);
+      }
+    }
     const verifyOpts: VerifyDocumentOptions = {
       ...(opts.now === undefined ? {} : { now: opts.now }),
       ...(opts.expectedKeysetSha256 === undefined
@@ -524,6 +565,13 @@ if (process.argv.at(2) === "--help" || process.argv.at(2) === "-h") {
         ? {}
         : { anchorKeyOrigin: opts.anchorKeyOrigin }),
       ...(binding === undefined ? {} : { binding }),
+      ...(opts.audience === undefined
+        ? {}
+        : { expectedAudiences: [opts.audience] }),
+      ...(presenceKeys.length === 0
+        ? {}
+        : { additionalPresenceKeys: presenceKeys }),
+      ...(opts.requirePresence ? { requirePresenceAttestation: true } : {}),
     };
     // Plafond de la liste v2, contrôlé sur les octets du fichier : les
     // entrées d'algorithme inconnu ont un contenu libre.

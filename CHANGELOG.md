@@ -4,6 +4,35 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [2.6.3] - 2026-12-23
+
+La version 2.6.2 n’a jamais été publiée : son tag a été posé par erreur sur le code de la 2.6.1. La 2.6.3 contient ce qui était prévu pour la 2.6.2.
+
+Correctifs de sécurité du second regard indépendant sur l'inscription de l'attestation BrowserGuard (étape 5 de gateguard-platform). Aucune preuve v7 n'existe en production : les schémas v7 changent sans compatibilité à garder.
+
+### Added
+
+- `browserguard_presence.nonce_salt` (requis) : base64url sans padding de 32 octets aléatoires tirés par Witness (43 caractères, écriture canonique exigée). La liaison jeton ↔ approbation est recomposable hors ligne : `nonce = base64url(SHA-256(JCS(["hcs-witness-nonce-v1", approval_id, nonce_salt])))` sans padding, avec l'`approval_id` racine signé de la preuve v7. Witness dérive ce nonce pour l'approbation, l'émetteur le copie dans le claim `nonce` du jeton, et le vérificateur exige l'égalité stricte avec le nonce recomposé : un jeton émis pour une approbation ne peut pas en attester une autre, et tout sel modifié échoue. Vecteur fixe (calculé en Python indépendant, figé dans les tests) : approval_id `apr_00000000000000000000000001`, sel `t_PcJ-AQnAMWv7AITHjMTomxSR0AiXXBFAMyF7mmWAM`, JCS `["hcs-witness-nonce-v1","apr_00000000000000000000000001","t_PcJ-AQnAMWv7AITHjMTomxSR0AiXXBFAMyF7mmWAM"]`, nonce attendu `-gy8YfKVZ_xKsPehiaI07im8hDGr0syLxIfeXLYJxVc`.
+- Vérification de `iss` et `aud` lus du jeton brut : `iss` doit être exactement celui de l'entrée épinglée dont la clé correspond, ou l'émetteur de production `https://api.hcs-u7.com/hv` même pour une clé auto-déclarée ; `aud` doit figurer parmi les audiences attendues — la constante de production `https://witness.hcs-u7.com` par défaut, remplaçable par l'option `expectedAudiences` du vérificateur (instances Witness autres que la publique) ou par `--audience` de la CLI.
+- Le `kid` de la clé figée doit être l'empreinte RFC 7638 de la clé (`rfc7638Thumbprint` exporté) — sans quoi rien ne lie la clé à l'identifiant sous lequel elle a vérifié.
+- Liste épinglée des clés HCS Presence connues (`PINNED_PRESENCE_KEYS`, `pinnedPresenceKeyFor`), chaque entrée porte `{ kid, jwk, iss }` ; correspondance sur la clé entière. Une attestation signée par une clé absente reste vérifiable mais porte l'avertissement `BROWSERGUARD_SELF_DECLARED_KEY` — dans `VerifyResult.warnings`, dans le rapport de `verifyDocument` et dans la sortie de la CLI, qu'elle vérifie ou non : jamais de VALID silencieux.
+- `VerifyResult.warnings` et `VerifyOptions.expectedAudiences` (additifs) ; avertissements des preuves membres propagés dans la vérification de bundle.
+- `checkActionBinding` accepte les preuves v7.
+- `signedPayload` accepte `UnsignedProofV7` dans son type (omission de la 2.6.1 — le runtime était déjà générique).
+- `VerifyBeforeExecuteOptions.expectedAudiences`, transmise à la vérification du document (instances Witness autres que la publique).
+- `verifyBundleMembers` renvoie aussi les `warnings` des preuves membres : l'API simplifiée n'est plus un chemin de VALID silencieux.
+- `assertPinnedPresenceKey` exporté : le garde à l'édition vérifie désormais chaque entrée de `PINNED_PRESENCE_KEYS` au chargement du module (kid égal à celui de la JWK et à son empreinte RFC 7638, émetteur présent).
+- Option `additionalPresenceKeys` de `verifyDocument` et `verifyBeforeExecute`, et `--presence-key <fichier.json>` répétable de la CLI : clés HCS Presence reconnues en plus de la liste épinglée, au même format `{ kid, jwk, iss }` et sous les mêmes gardes (kid égal à l'empreinte RFC 7638 de la JWK, émetteur présent), pour reconnaître une clé nouvelle avant qu'une version du vérificateur l'épingle. Une entrée incohérente lève `TypeError` à l'appel ; un fichier incohérent fait échouer la CLI avant toute vérification.
+- Le résultat `allow: true` de `verifyBeforeExecute` porte `warnings`, les avertissements du rapport de vérification : jamais d'ALLOW silencieux quand la preuve en porte (par exemple une clé auto-déclarée acceptée par option).
+- Option `requirePresenceAttestation` (booléen strict, false par défaut, `TypeError` sinon) de `verifyDocument`, `verifyProofV7` et `verifyBeforeExecute`, et `--require-presence` de la CLI : à true, toute preuve sans bloc `browserguard_presence` est refusée avec le code `BROWSERGUARD_ATTESTATION_REQUIRED` : les preuves v7 sans bloc, et les preuves v1 à v6 qui ne peuvent pas en porter. L'exigence est transmise aux membres des bundles.
+
+### Changed
+
+- Le `sub` inscrit n'accepte plus que la forme `pi1_[A-Za-z0-9_-]{43}` — pseudonyme d'installation stable (lot N5 de l'émetteur) ; `pc1_` n'est plus jamais admis.
+- `verifyBeforeExecute` refuse une preuve dont l'attestation BrowserGuard est signée par une clé absente de la liste épinglée (code `BROWSERGUARD_SELF_DECLARED_KEY`) : au moment d'exécuter une action, une clé auto-déclarée ne vaut rien. L'option explicite `allowSelfDeclaredPresenceKey: true` restaure le comportement d'avertissement seul. `verifyDocument` ne change pas : l'avertissement n'y est jamais une erreur.
+- `PINNED_PRESENCE_KEYS`, chacune de ses entrées et chaque JWK sont gelés en profondeur au chargement du module : la liste est une constante de sécurité, toute mutation lève `TypeError`.
+- `expectedAudiences` est validé à l'entrée de `verifyProofV7`, `verifyDocument` et `verifyBeforeExecute` : tableau non vide de chaînes non vides, toute autre forme lève `TypeError` (une chaîne seule en particulier, dont la correspondance de préfixe ouvrirait la porte à n'importe quelle audience la préfixant).
+
 ## [2.6.1] - 2026-12-22
 
 La version 2.6.0 n'a jamais été publiée sur npm : son tag a été posé avant la fusion, et les tags de ce dépôt sont immuables. La 2.6.1 en reprend exactement le contenu.

@@ -8,6 +8,7 @@ import {
   verifyProof,
   type VerifyErrorCode,
   type VerifyOptions,
+  type VerifyWarningCode,
 } from "./verify.js";
 import { verifyProofV5 } from "./verify-v5.js";
 import { verifyProofV7 } from "./verify-v7.js";
@@ -32,6 +33,10 @@ export type BundleErrorCode =
 export interface BundleVerification {
   readonly valid: boolean;
   readonly errors: readonly BundleErrorCode[];
+  /** Avertissements des preuves membres sans effet sur la validité
+   *  (ex. attestation BrowserGuard sous clé auto-déclarée) — un
+   *  bundle valide n'est jamais silencieux dans ce cas. */
+  readonly warnings?: readonly VerifyWarningCode[];
 }
 
 interface BundleVerificationDetails extends BundleVerification {
@@ -109,6 +114,7 @@ export function verifyBundleMembersDetailed(
   assertValidNow(opts.now, "verifyBundleMembersDetailed");
   const errors: BundleErrorCode[] = [];
   const memberProofErrors: (readonly VerifyErrorCode[])[] = [];
+  const memberWarnings: VerifyWarningCode[] = [];
   const env = recordOrEmpty(envelope) as {
     v?: unknown;
     tenant_id?: unknown;
@@ -240,8 +246,20 @@ export function verifyBundleMembersDetailed(
       ...(opts.expectedKeysetSha256 === undefined
         ? {}
         : { expectedKeysetSha256: opts.expectedKeysetSha256 }),
+      ...(opts.expectedAudiences === undefined
+        ? {}
+        : { expectedAudiences: opts.expectedAudiences }),
+      ...(opts.additionalPresenceKeys === undefined
+        ? {}
+        : { additionalPresenceKeys: opts.additionalPresenceKeys }),
+      ...(opts.requirePresenceAttestation === undefined
+        ? {}
+        : { requirePresenceAttestation: opts.requirePresenceAttestation }),
     });
     memberProofErrors.push(result.errors);
+    for (const warning of result.warnings ?? []) {
+      if (!memberWarnings.includes(warning)) memberWarnings.push(warning);
+    }
     if (!result.valid) {
       pushErrorOnce(errors, "MEMBER_PROOF_INVALID");
     }
@@ -308,6 +326,7 @@ export function verifyBundleMembersDetailed(
     valid: errors.length === 0,
     errors,
     memberProofErrors,
+    ...(memberWarnings.length === 0 ? {} : { warnings: memberWarnings }),
   };
 }
 
@@ -319,5 +338,9 @@ export function verifyBundleMembers(
 ): BundleVerification {
   assertValidNow(opts.now, "verifyBundleMembers");
   const detailed = verifyBundleMembersDetailed(envelope, members, keyset, opts);
-  return { valid: detailed.valid, errors: detailed.errors };
+  return {
+    valid: detailed.valid,
+    errors: detailed.errors,
+    ...(detailed.warnings === undefined ? {} : { warnings: detailed.warnings }),
+  };
 }

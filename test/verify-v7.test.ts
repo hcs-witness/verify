@@ -13,6 +13,8 @@ import {
   type UnsignedProofV7,
 } from "../src/index.js";
 import {
+  DEFAULT_APPROVAL_ID,
+  DEFAULT_NONCE_SALT,
   emitterClaims,
   makeBrowserGuardPresence,
   makeEmitter,
@@ -46,6 +48,15 @@ function proofV7(n = 1, overrides: Partial<UnsignedProofV7> = {}): ProofV7 {
 
 function validPresence(): BrowserGuardPresence {
   return makeBrowserGuardPresence(emitter);
+}
+
+/* L'attestation est liée à l'approbation qui la porte : pour une
+ *  preuve de numéro n, le nonce est dérivé de l'approval_id de cette
+ *  preuve (ulid("apr", n) dans signer-v2). */
+function validPresenceFor(n: number): BrowserGuardPresence {
+  return makeBrowserGuardPresence(emitter, {}, {}, undefined, {
+    approvalId: `apr_${String(n).padStart(26, "0")}`,
+  });
 }
 
 describe("schéma v7", () => {
@@ -207,6 +218,7 @@ describe("vérification v7 — cas négatifs, un par un", () => {
       jwk: emitter.jwk,
       claims: proofClaims(payload) as BrowserGuardPresence["claims"],
       consumed_at: "2026-06-21T00:02:30Z",
+      nonce_salt: DEFAULT_NONCE_SALT,
     };
     const result = expectInvalid(bg);
     expect(
@@ -254,6 +266,7 @@ describe("vérification v7 — cas négatifs, un par un", () => {
       jwk: emitter.jwk,
       claims: proofClaims(payload) as BrowserGuardPresence["claims"],
       consumed_at: "2026-06-21T00:02:30Z",
+      nonce_salt: DEFAULT_NONCE_SALT,
     };
     expectInvalid(bg);
   });
@@ -299,14 +312,11 @@ describe("vérification v7 — cas négatifs, un par un", () => {
     );
     const p = proofV7(1, { browserguard_presence: bg });
     expect(verifyProofV7(p, keyset, now).valid).toBe(true);
-    /* iat = 00:00:00 — 23:59:00 la veille est exactement 60 s avant. */
-    const bg2 = makeBrowserGuardPresence(
-      emitter,
-      {},
-      {},
-      "2026-06-20T23:59:00Z",
-    );
-    const p2 = proofV7(2, { browserguard_presence: bg2 });
+    /* iat = 00:00:00 ; 23:59:00 la veille est exactement 60 s avant.
+     *  La preuve 2 a son propre approval_id : l'attestation y est liée. */
+    const bg2bound = validPresenceFor(2);
+    bg2bound.consumed_at = "2026-06-20T23:59:00Z";
+    const p2 = proofV7(2, { browserguard_presence: bg2bound });
     expect(verifyProofV7(p2, keyset, now).valid).toBe(true);
   });
 
@@ -317,6 +327,7 @@ describe("vérification v7 — cas négatifs, un par un", () => {
       jwk: emitter.jwk,
       claims: proofClaims(payload) as BrowserGuardPresence["claims"],
       consumed_at: "2026-06-21T00:02:30Z",
+      nonce_salt: DEFAULT_NONCE_SALT,
     };
     expectInvalid(bg);
   });
@@ -332,6 +343,7 @@ describe("vérification v7 — cas négatifs, un par un", () => {
       jwk: emitter.jwk,
       claims: proofClaims(full) as BrowserGuardPresence["claims"],
       consumed_at: "2026-06-21T00:02:30Z",
+      nonce_salt: DEFAULT_NONCE_SALT,
     };
     const result = expectInvalid(bg);
     expect(result.reasons?.some((r) => r.includes("jti absent"))).toBe(true);
@@ -354,7 +366,9 @@ describe("vérification v7 — cas négatifs, un par un", () => {
     expect(verifyProofV7(p, keyset, now).errors).toContain("SCHEMA_INVALID");
     /* Le motif défensif reste testé sur la fonction exportée, joignable
      *  directement sans la porte du schéma. */
-    const reasons = browserguardPresenceReasons(altered);
+    const reasons = browserguardPresenceReasons(altered, {
+      approvalId: DEFAULT_APPROVAL_ID,
+    });
     expect(reasons.some((r) => r.includes("consumed_at illisible"))).toBe(true);
   });
 
@@ -365,6 +379,7 @@ describe("vérification v7 — cas négatifs, un par un", () => {
       jwk: emitter.jwk,
       claims: proofClaims(payload) as BrowserGuardPresence["claims"],
       consumed_at: "2026-06-21T00:02:30Z",
+      nonce_salt: DEFAULT_NONCE_SALT,
     };
     expectInvalid(bg);
   });
@@ -400,7 +415,7 @@ describe("dispatch — document, enveloppe et membres", () => {
 
   it("une enveloppe v6 admet des membres v5 et v7", () => {
     const m5 = signV2(unsignedV5(1), signers);
-    const m7 = proofV7(2, { browserguard_presence: validPresence() });
+    const m7 = proofV7(2, { browserguard_presence: validPresenceFor(2) });
     const bundle = bundleV6(signers, {}, [m5, m7]);
     const report = verifyDocument(bundle, keyset, now);
     expect(report.errors).toEqual([]);

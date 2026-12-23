@@ -703,7 +703,12 @@ export function isUnsignedProof(value: unknown): value is UnsignedProof {
 
 /** Canonical JCS bytes of the proof without `sig` and `anchor` (SPEC §3). */
 export function signedPayload(
-  proof: UnsignedProof | UnsignedProofV4 | UnsignedProofV5 | UnsignedProofV6,
+  proof:
+    | UnsignedProof
+    | UnsignedProofV4
+    | UnsignedProofV5
+    | UnsignedProofV6
+    | import("./schema-v7.js").UnsignedProofV7,
 ): Uint8Array {
   const unsigned = { ...proof } as Record<string, unknown>;
   delete unsigned.sig;
