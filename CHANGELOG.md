@@ -4,7 +4,9 @@ Toutes les modifications notables de ce projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
 et le projet respecte [Semantic Versioning](https://semver.org/lang/fr/).
 
-## [2.6.2] - 2026-12-22
+## [2.6.3] - 2026-12-23
+
+La version 2.6.2 n’a jamais été publiée : son tag a été posé par erreur sur le code de la 2.6.1. La 2.6.3 contient ce qui était prévu pour la 2.6.2.
 
 Correctifs de sécurité du second regard indépendant sur l'inscription de l'attestation BrowserGuard (étape 5 de gateguard-platform). Aucune preuve v7 n'existe en production : les schémas v7 changent sans compatibilité à garder.
 

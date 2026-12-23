@@ -767,7 +767,7 @@ Lower-level exports remain available:
   entries before any member fingerprint, signature or anchor work; a
   non-array `members` argument returns `valid: false` with exactly
   `MEMBER_COUNT_MISMATCH`, and non-object members or entries are invalid
-  inputs, never internal errors. Since 2.6.2 the result also carries
+  inputs, never internal errors. Since 2.6.3 the result also carries
   `warnings` when a member proof does: a v7 member attested under a
   self-declared key is never a silent valid member.
 - `verifyBundle` - convenience wrapper around `verifyDocument` for a
