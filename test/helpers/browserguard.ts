@@ -11,7 +11,11 @@ import {
   sign as nodeSign,
 } from "node:crypto";
 
-import { bytesToB64url, type BrowserGuardPresence } from "../../src/index.js";
+import {
+  approvalNonce,
+  bytesToB64url,
+  type BrowserGuardPresence,
+} from "../../src/index.js";
 import { P384_ORDER, withS } from "./signer-v2.js";
 
 export interface BrowserGuardEmitter {
@@ -93,20 +97,32 @@ export function makeEmitter(seed: string): BrowserGuardEmitter {
   };
 }
 
+/** approval_id de unsignedV5(1) dans signer-v2 : la quasi-totalité
+ *  des preuves de test le portent. */
+export const DEFAULT_APPROVAL_ID = "apr_00000000000000000000000001";
+
+/** Sel fixe des tests, base64url canonique de 32 octets : le vecteur
+ *  du contrat est calculé avec lui (voir browserguard-binding-v7). */
+export const DEFAULT_NONCE_SALT = "t_PcJ-AQnAMWv7AITHjMTomxSR0AiXXBFAMyF7mmWAM";
+
 /** Claims conformes à la forme relue dans la route de l'émetteur :
  *  les cinq claims inscrits dans la preuve, plus `iss`, `aud` et
- *  `nonce` que le jeton porte sans être inscrits. */
+ *  `nonce` que le jeton porte sans être inscrits. Le nonce est la
+ *  liaison recomposable : base64url(SHA-256(JCS([domaine, approval_id,
+ *  sel]))), calculé par approvalNonce de la bibliothèque. */
 export function emitterClaims(
   overrides: Record<string, unknown> = {},
+  approvalId: string = DEFAULT_APPROVAL_ID,
+  salt: string = DEFAULT_NONCE_SALT,
 ): Record<string, unknown> {
   return {
-    iss: "https://attest.hcs-u7.com",
-    aud: "witness.hcs-u7.com",
-    sub: `pc1_${"a".repeat(43)}`,
+    iss: "https://api.hcs-u7.com/hv",
+    aud: "https://witness.hcs-u7.com",
+    sub: `pi1_${"a".repeat(43)}`,
     iat: 1782000000,
     exp: 1782000300,
     jti: "3f6f0b16-ee2f-4a6d-8f2f-9a1d6a2c0f4e",
-    nonce: "A".repeat(43),
+    nonce: approvalNonce(approvalId, salt),
     presence: {
       v: 1,
       behavioral_since: 1781999000000,
@@ -147,12 +163,16 @@ export function makeBrowserGuardPresence(
   payloadOverrides: Record<string, unknown> = {},
   signOpts: Parameters<BrowserGuardEmitter["signToken"]>[1] = {},
   consumedAt = "2026-06-21T00:02:30Z",
+  binding: { approvalId?: string; salt?: string } = {},
 ): BrowserGuardPresence {
-  const payload = emitterClaims(payloadOverrides);
+  const approvalId = binding.approvalId ?? DEFAULT_APPROVAL_ID;
+  const salt = binding.salt ?? DEFAULT_NONCE_SALT;
+  const payload = emitterClaims(payloadOverrides, approvalId, salt);
   return {
     token: emitter.signToken(payload, signOpts),
     jwk: emitter.jwk,
     claims: proofClaims(payload) as BrowserGuardPresence["claims"],
     consumed_at: consumedAt,
+    nonce_salt: salt,
   };
 }

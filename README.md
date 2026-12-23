@@ -30,8 +30,15 @@ hcs-witness-verify <proof-or-bundle.json> --keys <keys.json> [--now <rfc3339>]
                    [--expected-keyset-sha256 <hex>]
                    [--action <text> --context <context.json> --display <text>]
                    [--tenant <tenant-id>] [--require-approved] [--max-age <seconds>]
-                   [--envelope-only] [--require-anchor] [--json]
+                   [--envelope-only] [--require-anchor] [--json] [--audience <url>]
+                   [--presence-key <key.json>] [--require-presence]
 ```
+
+`--presence-key` may be repeated: each file carries one HCS Presence
+key entry `{ kid, jwk, iss }` (or an array of entries) in the pinned
+list format, recognized in addition to it for this verification. The
+same guards apply: an inconsistent entry fails the command before any
+verification.
 
 The input file may be:
 
@@ -406,7 +413,36 @@ de clés, puis exige :
   `clockSkewSeconds` (60 secondes par défaut, borne 300) ;
 - `approver_distinctness === "org_identity"` si
   `requireOrgIdentity: true` ;
+- pour une preuve v7 portant une attestation BrowserGuard : une clé
+  d'émission épinglée (`PINNED_PRESENCE_KEYS`). Une attestation signée
+  par une clé auto-déclarée fait refuser l'exécution avec le code
+  `BROWSERGUARD_SELF_DECLARED_KEY` : au moment d'exécuter une action,
+  une simple auto-déclaration ne vaut rien. L'option explicite
+  `allowSelfDeclaredPresenceKey: true` n'en fait qu'un avertissement
+  (le rapport le porte dans tous les cas). `verifyDocument`, lui, ne
+  change pas : l'avertissement n'y est jamais une erreur ;
 - enfin seulement, une réservation anti-rejeu atomique réussie.
+
+L'option `expectedAudiences` est transmise telle quelle à la
+vérification du document : à passer pour une instance Witness autre
+que la publique, sans quoi l'audience de production est exigée dans
+l'attestation. L'option `additionalPresenceKeys` y est transmise de
+même : une entrée `{ kid, jwk, iss }` au format de la liste épinglée,
+sous les mêmes gardes (kid égal à l'empreinte RFC 7638 de la JWK,
+émetteur présent), pour reconnaître une clé nouvelle avant qu'une
+version du vérificateur l'épingle. Une entrée incohérente lève une
+`TypeError`, comme tout paramètre d'appel invalide.
+
+Le résultat `allow: true` porte `warnings` : les avertissements du
+rapport de vérification (par exemple `BROWSERGUARD_SELF_DECLARED_KEY`
+quand la clé auto-déclarée a été acceptée par option). Jamais d'ALLOW
+silencieux quand la preuve en porte.
+
+L'option `requirePresenceAttestation` (booléen strict, false par
+défaut) inverse la règle : à true, toute preuve sans bloc
+`browserguard_presence` est refusée avec le code
+`BROWSERGUARD_ATTESTATION_REQUIRED`, y compris les preuves v1 à v6 qui
+ne peuvent pas en porter. Transmise aux membres des bundles.
 
 Les clés de rejeu sont `proof_id` et `approval_id` pour une preuve
 individuelle ; pour un bundle, `proof_id` et `batch_id` de l'enveloppe
@@ -419,8 +455,10 @@ autorisation. L'action est exécutée après `allow: true` ; si elle échoue
 ensuite, la preuve reste consommée (échec fermé).
 
 Les paramètres d'appel invalides (quorum hors 1..5, `maxAgeSeconds`
-hors bornes, épinglage absent ou mal formé, horloge invalide) lèvent une
-`TypeError` : ce sont des erreurs de programmation, pas des verdicts.
+hors bornes, épinglage absent ou mal formé, horloge invalide,
+`expectedAudiences` autre chose qu'un tableau non vide de chaînes non
+vides) lèvent une `TypeError` : ce sont des erreurs de programmation,
+pas des verdicts.
 
 ### Exemple complet avec PostgreSQL
 
@@ -516,7 +554,8 @@ await executeTheProtectedAction();
 Les codes complémentaires sont `NOT_APPROVED`, `TENANT_MISMATCH`,
 `QUORUM_NOT_MET`, `ENVELOPE_ONLY`, `MEMBER_NOT_APPROVED`,
 `ORG_IDENTITY_REQUIRED`, `PROOF_TOO_OLD`, `ISSUED_IN_FUTURE`,
-`ALREADY_USED` et `REPLAY_GUARD_ERROR`. Les codes de vérification du
+`ALREADY_USED`, `REPLAY_GUARD_ERROR` et
+`BROWSERGUARD_SELF_DECLARED_KEY`. Les codes de vérification du
 rapport sont repris tels quels.
 
 ## Verify a PresenceBench bench report (CLI)
@@ -728,7 +767,9 @@ Lower-level exports remain available:
   entries before any member fingerprint, signature or anchor work; a
   non-array `members` argument returns `valid: false` with exactly
   `MEMBER_COUNT_MISMATCH`, and non-object members or entries are invalid
-  inputs, never internal errors.
+  inputs, never internal errors. Since 2.6.2 the result also carries
+  `warnings` when a member proof does: a v7 member attested under a
+  self-declared key is never a silent valid member.
 - `verifyBundle` - convenience wrapper around `verifyDocument` for a
   bundle.
 - `verifyAnchor` - detailed anchor inspection, including `status`.
@@ -916,17 +957,43 @@ target is zero and the header cannot be accepted.
   by the issuer at decision time, entirely under the issuer signature. It
   carries the raw JWT, the complete ES384 public JWK frozen at consumption
   time (the emitter rotates keys out of its public JWKS after 24 h), the
-  five verified claims (`sub`, `presence` as received, `iat`, `exp`,
-  `jti` — no `iss`, no `aud`, no `nonce`) and `consumed_at`. Verification
-  is fully offline against the frozen key: the token signature is checked
-  with both forms of `s` accepted (the emitter signs without low-S
-  normalization, unlike issuer signatures which remain strict low-S),
-  header and key must be coherent, decoded claims must match the recorded
-  claims exactly, and `consumed_at` must fall inside the token validity
-  window widened by an explicit **60-second tolerance on both sides** —
-  the two clocks differ. Token expiry itself is never checked: proofs are
-  long-lived. Failures report `BROWSERGUARD_ATTESTATION_INVALID` with a
-  precise reason. An envelope v6 accepts v5 and v7 members.
+  five verified claims (`sub` — installation pseudonym `pi1_…`,
+  `presence` as received, `iat`, `exp`, `jti` — no `iss`, no `aud`, no
+  `nonce`, all three already inside the raw token), `consumed_at` and
+  `nonce_salt` (base64url without padding of 32 random bytes drawn by
+  the issuer, canonical encoding required). Verification is fully offline against the
+  frozen key: the token signature is checked with both forms of `s`
+  accepted (the emitter signs without low-S normalization, unlike issuer
+  signatures which remain strict low-S), header and key must be coherent,
+  decoded claims must match the recorded claims exactly, the frozen key's
+  `kid` must be its RFC 7638 thumbprint, `iss` must be the pinned entry's
+  issuer (or the production issuer for a self-declared key), `aud` must be
+  among the expected audiences (the production Witness audience by
+  default; `expectedAudiences` option or `--audience` for other
+  instances), and the token `nonce` must equal exactly the offline
+  token/approval binding: `base64url(SHA-256(JCS(["hcs-witness-nonce-v1",
+approval_id, nonce_salt])))` without padding, recomputed with the
+  signed `approval_id` of the proof (the root `approval_id` field of
+  the v7 proof) and the inscribed salt. Witness derives this nonce for
+  the approval, the emitter copies it into the token, and the verifier
+  recomposes it offline: a token issued for one approval can never
+  attest another, and any modified salt fails. `consumed_at` must fall
+  inside the token validity window widened by
+  an explicit **60-second tolerance on both sides** — the two clocks
+  differ. Token expiry itself is never checked: proofs are long-lived.
+  Failures report `BROWSERGUARD_ATTESTATION_INVALID` with a precise
+  reason. An attestation signed by a key absent from the pinned list of
+  known HCS Presence keys (`PINNED_PRESENCE_KEYS`) still verifies but
+  carries the `BROWSERGUARD_SELF_DECLARED_KEY` warning — in the result,
+  the report and the CLI output — never a silent VALID. An envelope v6
+  accepts v5 and v7 members. The `requirePresenceAttestation` option
+  (strict boolean, false by default, `TypeError` otherwise) reverses
+  the default: at true, any proof without a `browserguard_presence`
+  block is rejected with `BROWSERGUARD_ATTESTATION_REQUIRED`: v7
+  proofs without the block, and v1 to v6 proofs which cannot carry
+  one. It is transmitted to bundle members, and exposed on
+  `verifyDocument`, `verifyProofV7`, `verifyBeforeExecute` and the CLI
+  (`--require-presence`).
 - Schema selection is driven by `v`; an unknown version is rejected with
   `UNSUPPORTED_VERSION`. `proofV1Schema`/`proofV2Schema` remain
   byte-for-byte compatible with previously emitted proofs.

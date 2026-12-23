@@ -7,6 +7,7 @@ import { parseStrictRfc3339UtcOrNaN } from "./date.js";
 import { pushErrorOnce } from "./error-utils.js";
 import { assertValidNow } from "./input-validation.js";
 import { canonicalBytes } from "./jcs.js";
+import type { PinnedPresenceKey } from "./presence-keys.js";
 import {
   isKeyset,
   keysetSha256,
@@ -48,7 +49,11 @@ export type VerifyErrorCode =
   | "KEY_NOT_VALID_AT_ISSUANCE"
   | "PROOF_EXPIRED"
   | "TIMESTAMPS_INCOHERENT"
-  | "BROWSERGUARD_ATTESTATION_INVALID";
+  | "BROWSERGUARD_ATTESTATION_INVALID"
+  | "BROWSERGUARD_ATTESTATION_REQUIRED";
+
+/** Avertissements d'une preuve, sans effet sur sa validité. */
+export type VerifyWarningCode = "BROWSERGUARD_SELF_DECLARED_KEY";
 
 export interface VerifyResult {
   readonly valid: boolean;
@@ -56,11 +61,30 @@ export interface VerifyResult {
   readonly proof_id?: string;
   /** Motifs précis des erreurs de cohérence interne (v3). */
   readonly reasons?: readonly string[];
+  /** Avertissements sans effet sur la validité — une preuve valide
+   *  peut en porter (ex. attestation BrowserGuard sous clé absente de
+   *  la liste épinglée) : jamais de VALID silencieux dans ce cas. */
+  readonly warnings?: readonly VerifyWarningCode[];
 }
 
 export interface VerifyOptions {
   readonly now?: Date;
   readonly expectedKeysetSha256?: string;
+  /** Audiences admises pour l'attestation BrowserGuard d'une preuve
+   *  v7 — par défaut l'audience du service Witness public. À passer
+   *  pour une instance Witness autre que la publique. */
+  readonly expectedAudiences?: readonly string[];
+  /** Clés HCS Presence reconnues en plus de la liste épinglée, même
+   *  format et mêmes gardes que les entrées de PINNED_PRESENCE_KEYS,
+   *  validées à l'appel (TypeError sinon). Pour reconnaître une clé
+   *  nouvelle avant qu'une version du vérificateur l'épingle. */
+  readonly additionalPresenceKeys?: readonly PinnedPresenceKey[];
+  /** Exigence d'une attestation BrowserGuard : à true, toute preuve
+   *  sans bloc browserguard_presence est refusée avec le code
+   *  BROWSERGUARD_ATTESTATION_REQUIRED : les preuves v7 sans bloc, et
+   *  les preuves v1 à v6 qui ne peuvent pas en porter. Booléen strict,
+   *  false par défaut. */
+  readonly requirePresenceAttestation?: boolean;
 }
 
 function parseTime(value: string): number {
@@ -135,6 +159,12 @@ export function verifyProof(
     return fail(["SCHEMA_INVALID"]);
   }
   const p: Proof = proof;
+
+  /* Les preuves v1 à v3 n'ont pas de bloc browserguard_presence :
+   *  l'exigence d'attestation les refuse toujours. */
+  if (opts?.requirePresenceAttestation === true) {
+    pushErrorOnce(errors, "BROWSERGUARD_ATTESTATION_REQUIRED");
+  }
 
   const issuedMs = parseTime(p.issued_at);
   const expiresMs = parseTime(p.expires_at);

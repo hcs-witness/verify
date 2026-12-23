@@ -8,6 +8,7 @@ import {
   type ProofV5,
   type ProofV6,
 } from "./schema-v5.js";
+import { isProofV7, type ProofV7 } from "./schema-v7.js";
 
 export type BindingErrorCode =
   | "SCHEMA_INVALID"
@@ -63,11 +64,12 @@ export function checkActionBinding(
     !isProof(proof) &&
     !isProofV4(proof) &&
     !isProofV5(proof) &&
-    !isProofV6(proof)
+    !isProofV6(proof) &&
+    !isProofV7(proof)
   ) {
     return { valid: false, errors: ["SCHEMA_INVALID"] };
   }
-  const p: Proof | ProofV4 | ProofV5 | ProofV6 = proof;
+  const p: Proof | ProofV4 | ProofV5 | ProofV6 | ProofV7 = proof;
   const errors: BindingErrorCode[] = [];
 
   if (p.action !== expected.action) {

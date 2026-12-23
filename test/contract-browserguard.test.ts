@@ -8,9 +8,9 @@ import { makeSignersV2, signV2, unsignedV5 } from "./helpers/signer-v2.js";
 import type { BrowserGuardPresence } from "../src/index.js";
 
 /* Test de contrat : un vrai jeton produit par le code de
- *  hybrid-vector-api (buildPresenceResponse réel, signé par jose
- *  exactement comme la route d'émission, clé de test) doit être
- *  accepté par le paquet. Toute dérive de la forme `presence` côté
+ *  hybrid-vector-api (claims `presence`, pseudonyme d'installation, clé
+ *  et JWK de l'émetteur, signé par jose comme la route d'émission) doit
+ *  être accepté par le paquet. Toute dérive de l'une de ces formes côté
  *  émetteur fait échouer ce test — c'est la garde contre l'écart
  *  corrigé avant la publication de la 2.6.1 (champs inventés human_likeness et consorts). */
 
@@ -25,6 +25,9 @@ interface Produced {
   exp: number;
   jti: string;
   sub: string;
+  nonce: string;
+  nonce_salt: string;
+  vectors: string[];
 }
 
 function produceRealToken(): Produced {
@@ -56,6 +59,7 @@ describe("contrat émetteur réel", () => {
           jti: produced.jti,
         },
         consumed_at: "2026-06-21T00:02:30Z",
+        nonce_salt: produced.nonce_salt,
       };
       const signers = makeSignersV2("contract-suite");
       const unsigned: UnsignedProofV7 = {
@@ -88,6 +92,19 @@ describe("contrat émetteur réel", () => {
           "generation",
         ].sort(),
       );
+    },
+  );
+
+  it.skipIf(!repoPresent)(
+    "le pseudonyme d'installation réel rend les deux vecteurs fixes de N5",
+    () => {
+      /* Calculés hors de tout code des deux dépôts (contrat N5, §4). Le
+       *  second fige l'encodage JSON : guillemets, non-ASCII, barre
+       *  oblique inverse, virgule. */
+      expect(produceRealToken().vectors).toEqual([
+        "pi1__OvPWAte2C99GmteDUH6gDZgTJU9aT4T_YADl7W9axI",
+        "pi1_lZRLOdbeLgMZ3mrlCR8QnhEbfDcGh0dEcswovBS5rAs",
+      ]);
     },
   );
 });

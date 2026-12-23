@@ -157,9 +157,16 @@ export function verifyProofV5(
   opts?: VerifyOptions,
 ): VerifyResult {
   assertValidNow(opts?.now, "verifyProofV5");
-  return isProofV5(proof)
-    ? verifySigned(proof, keyset, opts)
-    : rejected(proof, 5);
+  if (!isProofV5(proof)) return rejected(proof, 5);
+  const result = verifySigned(proof, keyset, opts);
+  /* Les preuves v5 n'ont pas de bloc browserguard_presence (seule v7
+   *  en porte) : l'exigence d'attestation les refuse toujours. */
+  if (opts?.requirePresenceAttestation === true) {
+    const errors: VerifyErrorCode[] = [...result.errors];
+    pushErrorOnce(errors, "BROWSERGUARD_ATTESTATION_REQUIRED");
+    return { ...result, valid: false, errors };
+  }
+  return result;
 }
 
 /**

@@ -36,6 +36,7 @@ export {
   type VerifyResult,
   type VerifyErrorCode,
   type VerifyOptions,
+  type VerifyWarningCode,
 } from "./verify.js";
 export {
   proofSchema,
@@ -124,8 +125,21 @@ export {
 export {
   verifyProofV7,
   browserguardPresenceReasons,
+  browserguardPresenceWarnings,
+  approvalNonce,
+  PRESENCE_NONCE_DOMAIN,
   BROWSERGUARD_CLOCK_TOLERANCE_SECONDS,
+  BROWSERGUARD_SELF_DECLARED_KEY_WARNING,
 } from "./verify-v7.js";
+export {
+  rfc7638Thumbprint,
+  pinnedPresenceKeyFor,
+  assertPinnedPresenceKey,
+  PINNED_PRESENCE_KEYS,
+  PRESENCE_ISSUER_PRODUCTION,
+  WITNESS_AUDIENCE_PRODUCTION,
+  type PinnedPresenceKey,
+} from "./presence-keys.js";
 export {
   isKeysetV2,
   retainedKeysV2,
